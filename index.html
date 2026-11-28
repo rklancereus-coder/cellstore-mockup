@@ -9,10 +9,10 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="icone-180.png">
-<script>window.VERSAO = "202611280140";</script>
+<script>window.VERSAO = "202611281034";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Great+Vibes&family=Dancing+Script:wght@700&family=Pacifico&family=Sacramento&family=Allura&family=Satisfy&family=Lobster&family=Bebas+Neue&family=Anton&family=Fredoka:wght@600&family=Baloo+2:wght@800&family=Playfair+Display:ital,wght@1,700&family=Cinzel:wght@700&family=Caveat:wght@700&family=Amatic+SC:wght@700&family=Permanent+Marker&family=Bungee&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=202611280140">
+<link rel="stylesheet" href="estilo.css?v=202611281034">
 </head>
 <body>
 <header class="topo">
@@ -148,7 +148,7 @@
   <section class="cadastro" id="cadastro" hidden>
     <div class="palco" id="palcoCad">
       <canvas id="cvCad"></canvas>
-      <div class="dica">Câmeras detectadas sozinhas · arraste para acrescentar uma área extra</div>
+      <div class="dica">Clique num furo para acrescentar · arraste para um retângulo extra</div>
     </div>
     <aside class="painel">
       <div class="bloco">
@@ -172,13 +172,13 @@
         <div class="linha"><span class="mini">Sensib.</span><input type="range" id="cadLimiar" min="5" max="120" value="40"><span class="val" id="vLimiar">40</span></div>
         <label class="rot">Câmeras</label>
         <label class="chk"><input type="checkbox" id="cadCamAuto" checked> Detectar automaticamente</label>
-        <label class="chk" title="Junta lentes próximas num bloco só, para o recorte pegar flash e sensores (iPhone, a maioria dos modelos). Desligue se a capinha tem um furo separado para cada lente."><input type="checkbox" id="cadCamBloco" checked> Unir lentes num bloco (pega o flash)</label>
+        <label class="chk" title="Junta lentes próximas num bloco só, para o recorte pegar flash e sensores (iPhone, a maioria dos modelos). Desligue se a capinha tem um furo separado para cada lente."><input type="checkbox" id="cadCamBloco"> Forçar bloco único em volta das lentes</label>
         <small class="ajuda" id="infoCamAuto"></small>
         <div id="ctrlCamAuto">
           <div class="linha"><span class="mini">Escuro</span><input type="range" id="cadCamLimiar" min="25" max="85" value="60"><span class="val" id="vCamLimiar">60%</span></div>
           <div class="linha"><span class="mini">Folga</span><input type="range" id="cadCamFolga" min="0" max="25" value="6"><span class="val" id="vCamFolga">6</span></div>
         </div>
-        <small class="ajuda">Se faltar alguma parte, desenhe um retângulo extra sobre ela.</small>
+        <small class="ajuda">Faltou um furo (flash, sensor)? <b>Clique dentro dele</b> na foto. Arrastar cria um retângulo extra.</small>
         <div id="listaCams" class="cams"></div>
         <div class="linha" id="linhaRaio"><span class="mini">Cantos</span><input type="range" id="cadRaio" min="0" max="50" value="22"><span class="val" id="vRaio">22%</span></div>
       </div>
@@ -199,9 +199,9 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<script src="db.js?v=202611280140"></script>
-<script src="motor.js?v=202611280140"></script>
-<script src="previa.js?v=202611280140"></script>
-<script src="app.js?v=202611280140"></script>
+<script src="db.js?v=202611281034"></script>
+<script src="motor.js?v=202611281034"></script>
+<script src="previa.js?v=202611281034"></script>
+<script src="app.js?v=202611281034"></script>
 </body>
 </html>

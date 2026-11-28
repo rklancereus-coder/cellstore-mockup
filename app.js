@@ -9,7 +9,7 @@ const SUGESTOES = {
 let modelos = [];
 const cacheCamadas = new Map();
 const E = { L: null, arte: null, arteNome: '', tf: null, s0: 1, textos: [], sel: null, fundo: null, guiaCentro: false };
-const conteudo = (tela = true) => ({ arte: E.arte, tf: E.tf, textos: E.textos, fundo: E.fundo, sel: tela ? E.sel : null, guiaCentro: tela && E.guiaCentro });
+const conteudo = (tela = true) => ({ arte: E.arte, tf: E.tf, textos: E.textos, fundo: E.fundo, sel: tela ? E.sel : null, guiaCentro: tela && E.guiaCentro, guiaMeio: tela && E.guiaMeio, cruz: tela && E.cruz });
 
 function aviso(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2600); }
 const slug = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
@@ -109,7 +109,7 @@ function abrirCadastro(m) {
   C.m.camAuto = C.m.camAuto !== false; C.m.camLimiar = C.m.camLimiar ?? 0.6; C.m.camFolga = C.m.camFolga ?? 6; C.m.limpar = C.m.limpar ?? 70;
   for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100], ['#cadCamLimiar', 'camLimiar', 100], ['#cadCamFolga', 'camFolga', 1], ['#cadLimpar', 'limpar', 1]])
     $(id).value = Math.round(C.m[campo] * mult);
-  $('#cadCamAuto').checked = C.m.camAuto; $('#cadCamBloco').checked = C.m.camBloco !== false;
+  $('#cadCamAuto').checked = C.m.camAuto; $('#cadCamBloco').checked = C.m.camBloco === true;
   atualizarRotulosCad(); listarCams(); infoCams();
   if (C.m.base) prepararCad(); else desenharCad();
 }
@@ -171,12 +171,17 @@ function atualizarRotulosCad() {
 function listarCams() {
   const box = $('#listaCams');
   $('#linhaRaio').hidden = !C.m.cams.length;
-  if (!C.m.cams.length) { box.innerHTML = ''; return; }
   box.innerHTML = '';
   C.m.cams.forEach((c, i) => {
     const d = document.createElement('div'); d.className = 'item';
     d.innerHTML = `<span>Área extra ${i + 1}</span><button title="Remover">✕</button>`;
     d.querySelector('button').onclick = () => { C.m.cams.splice(i, 1); listarCams(); luzCad(); };
+    box.appendChild(d);
+  });
+  (C.m.camPontos || []).forEach((p, i) => {
+    const d = document.createElement('div'); d.className = 'item';
+    d.innerHTML = `<span>Furo marcado ${i + 1}</span><button title="Remover">✕</button>`;
+    d.querySelector('button').onclick = () => { C.m.camPontos.splice(i, 1); if (C.L) { C.L.modelo = C.m; Motor.detectarCams(C.L); } listarCams(); infoCams(); desenharCad(); };
     box.appendChild(d);
   });
 }
@@ -226,6 +231,12 @@ function pontoCanvas(cv, e) { const r = cv.getBoundingClientRect(); return { x: 
     const r = C.arrasto; C.arrasto = null; if (!r) return;
     const x = Math.min(r.x0, r.x1), y = Math.min(r.y0, r.y1), w = Math.abs(r.x1 - r.x0), h = Math.abs(r.y1 - r.y0);
     if (w > 8 && h > 8) { C.m.cams.push({ x: x / C.L.W, y: y / C.L.H, w: w / C.L.W, h: h / C.L.H }); listarCams(); luzCad(); }
+    else if (w <= 4 && h <= 4) { // clique simples = varinha: acrescenta o furo clicado no formato exato
+      C.m.camPontos = C.m.camPontos || [];
+      C.m.camPontos.push({ x: r.x0 / C.L.W, y: r.y0 / C.L.H });
+      C.L.modelo = C.m; Motor.detectarCams(C.L); listarCams(); infoCams(); desenharCad();
+      aviso('Furo acrescentado');
+    }
     else desenharCad();
   });
 }
@@ -409,7 +420,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611280140', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281034', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -488,7 +499,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280140', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281034', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -634,6 +645,11 @@ function pincelar(p, inicio) {
     } else if (alvo === 'foto' && ini.tf) {
       E.tf.x = ini.tf.x + dx; E.tf.y = ini.tf.y + dy;
       if (pinca) { E.tf.s = ini.tf.s * s.d / ini.d; E.tf.rot = ini.tf.rot + (s.ang - ini.ang); }
+      // guia de centro: mostra a cruz do meio e gruda quando o centro da foto chega perto do centro da capinha
+      const k = E.L.caixa;
+      E.cruz = true;
+      E.guiaCentro = Math.abs(E.tf.x - k.cx) < k.w * 0.02; if (E.guiaCentro) E.tf.x = k.cx;
+      E.guiaMeio = Math.abs(E.tf.y - k.cy) < k.h * 0.015; if (E.guiaMeio) E.tf.y = k.cy;
       sincronizarControles();
     }
     desenharEditor();
@@ -643,7 +659,7 @@ function pincelar(p, inicio) {
     ponteiros.delete(e.pointerId);
     if (alvo === 'pincel') { alvo = null; gerarArte(); desenharEditor(); if (!ponteiros.size) return; }
     reiniciar();
-    if (!ponteiros.size) { cv.classList.remove('arrastando'); if (E.guiaCentro) { E.guiaCentro = false; desenharEditor(); } }
+    if (!ponteiros.size) { cv.classList.remove('arrastando'); if (E.guiaCentro || E.guiaMeio || E.cruz) { E.guiaCentro = E.guiaMeio = E.cruz = false; desenharEditor(); } }
   };
   cv.addEventListener('pointerup', solta); cv.addEventListener('pointercancel', solta);
   cv.addEventListener('wheel', e => {

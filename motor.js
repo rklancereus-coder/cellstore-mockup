@@ -196,14 +196,105 @@ const Motor = (() => {
         for (let a = 0; a < grupos.length && !mudou; a++) for (let b = a + 1; b < grupos.length && !mudou; b++)
           if (grupos[a].some(p => grupos[b].some(q => dist(p, q) < perto))) { grupos[a].push(...grupos[b]); grupos.splice(b, 1); mudou = true; }
       }
-      const marg = caixa.w * 0.035;
-      L.camBlocos = modelo.camBloco === false ? [] : grupos.filter(g => g.length >= 2).map(g => {
+      // Furos em volta das lentes (flash, sensor, microfone, o próprio furo da capinha): tudo que, perto das
+      // lentes, tem cor diferente do material da capinha. Pega o formato real do furo.
+      const ccor = corDoMaterial(px, m, miolo, out, N);
+      const difere = new Uint8Array(N);
+      for (let i = 0; i < N; i++) {
+        if (!m[i] || miolo[i * 4 + 3] < 250 || out[i]) continue;
+        const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2], l = lum[i];
+        const escurece = ccor.l - l > Math.max(10, ccor.l * 0.07);
+        const tom = Math.hypot((r - l) - (ccor.r - ccor.l), (g - l) - (ccor.g - ccor.l), (b - l) - (ccor.b - ccor.l)) > 22;
+        if (escurece || tom) difere[i] = 1;
+      }
+      const marg = caixa.w * 0.035, zonaM = caixa.w * 0.3, areaFlash = caixa.w * caixa.h * 0.00015;
+      for (const g of grupos) {
+        const gx0 = Math.min(...g.map(p => p.x0)), gy0 = Math.min(...g.map(p => p.y0));
+        const gx1 = Math.max(...g.map(p => p.x1)), gy1 = Math.max(...g.map(p => p.y1));
+        const zx0 = Math.max(0, Math.round(gx0 - zonaM)), zy0 = Math.max(0, Math.round(gy0 - zonaM));
+        const zx1 = Math.min(W - 1, Math.round(gx1 + zonaM)), zy1 = Math.min(H - 1, Math.round(gy1 + zonaM));
+        let acrescentou = 0;
+        const vis = new Uint8Array(N);
+        for (let y = zy0; y <= zy1; y++) for (let x = zx0; x <= zx1; x++) {
+          const s = y * W + x; if (!difere[s] || vis[s]) continue;
+          let a = 0, b = 0, toca = false, bx0 = x, by0 = y, bx1 = x, by1 = y; const itens = [];
+          vis[s] = 1; fila[b++] = s;
+          while (a < b) {
+            const i = fila[a++], ix = i % W, iy = (i / W) | 0; itens.push(i);
+            if (ix <= zx0 || ix >= zx1 || iy <= zy0 || iy >= zy1) toca = true;
+            if (ix < bx0) bx0 = ix; if (ix > bx1) bx1 = ix; if (iy < by0) by0 = iy; if (iy > by1) by1 = iy;
+            for (const j of [ix > zx0 ? i - 1 : -1, ix < zx1 ? i + 1 : -1, iy > zy0 ? i - W : -1, iy < zy1 ? i + W : -1])
+              if (j >= 0 && difere[j] && !vis[j]) { vis[j] = 1; fila[b++] = j; }
+          }
+          // vazou até a borda da zona = sombra/reflexo da capinha, não é furo
+          if (toca || itens.length < areaFlash || itens.length > caixa.w * caixa.h * 0.15) continue;
+          const caixaC = { x0: bx0, y0: by0, x1: bx1, y1: by1 };
+          if (!g.some(p => dist(p, caixaC) < perto)) continue;
+          for (const i of itens) out[i] = 1;
+          acrescentou += itens.length;
+        }
+        if (acrescentou) fecharBuracos(out, W, zx0, zy0, zx1, zy1);
+        g.furo = acrescentou > 0;
+      }
+      if (partes.length) L.camAuto = out;
+      // bloco retangular só quando não deu para ver o furo (bloco da mesma cor da capinha)
+      L.camBlocos = modelo.camBloco !== true ? [] : grupos.filter(g => g.length >= 2 && !g.furo).map(g => {
         const x0 = Math.min(...g.map(p => p.x0)) - marg, y0 = Math.min(...g.map(p => p.y0)) - marg;
         const x1 = Math.max(...g.map(p => p.x1)) + marg, y1 = Math.max(...g.map(p => p.y1)) + marg;
         return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
       });
     }
+    // varinha mágica: furos marcados com um clique no cadastro
+    for (const p of modelo.camPontos || []) {
+      if (!L.camAuto) L.camAuto = new Uint8Array(N);
+      varinha(L, p, L.camAuto);
+    }
     recalcularLuz(L);
+  }
+
+  // cor típica do material da capinha (mediana por canal), sem câmera
+  function corDoMaterial(px, m, miolo, out, N) {
+    const hr = new Uint32Array(256), hg = new Uint32Array(256), hb = new Uint32Array(256); let n = 0;
+    for (let i = 0; i < N; i += 3) if (m[i] && miolo[i * 4 + 3] >= 250 && !out[i]) { hr[px[i * 4]]++; hg[px[i * 4 + 1]]++; hb[px[i * 4 + 2]]++; n++; }
+    const med = h => { let a = 0; for (let v = 0; v < 256; v++) { a += h[v]; if (a >= n / 2) return v; } return 200; };
+    const r = med(hr), g = med(hg), b = med(hb);
+    return { r, g, b, l: 0.299 * r + 0.587 * g + 0.114 * b };
+  }
+
+  // fecha buracos de uma máscara dentro de um retângulo (o que não alcança a borda do retângulo vira parte)
+  function fecharBuracos(mk, W, x0, y0, x1, y1) {
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, fora = new Uint8Array(w * h), f = new Int32Array(w * h); let a = 0, b = 0;
+    const add = (x, y) => { const k = y * w + x; if (!fora[k] && !mk[(y + y0) * W + x + x0]) { fora[k] = 1; f[b++] = k; } };
+    for (let x = 0; x < w; x++) { add(x, 0); add(x, h - 1); }
+    for (let y = 0; y < h; y++) { add(0, y); add(w - 1, y); }
+    while (a < b) {
+      const k = f[a++], x = k % w, y = (k / w) | 0;
+      if (x > 0) add(x - 1, y); if (x < w - 1) add(x + 1, y); if (y > 0) add(x, y - 1); if (y < h - 1) add(x, y + 1);
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!fora[y * w + x]) mk[(y + y0) * W + x + x0] = 1;
+  }
+
+  // varinha: a partir do ponto clicado, pega a região de cor parecida (o furo) e fecha os buracos dela
+  function varinha(L, p, mk) {
+    const { W, H, m, caixa } = L, px = L.dados.data;
+    const sx = Math.round(p.x * W), sy = Math.round(p.y * H), s = sy * W + sx;
+    if (sx < 0 || sy < 0 || sx >= W || sy >= H || !m[s]) return;
+    const r0 = px[s * 4], g0 = px[s * 4 + 1], b0 = px[s * 4 + 2], tol = (p.tol || 34) ** 2, raio2 = (caixa.w * 0.18) ** 2;
+    const vis = new Uint8Array(W * H), f = [s]; vis[s] = 1;
+    let bx0 = sx, by0 = sy, bx1 = sx, by1 = sy;
+    while (f.length) {
+      const i = f.pop(), x = i % W, y = (i / W) | 0;
+      mk[i] = 1;
+      if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (j < 0 || j >= W * H || vis[j] || !m[j]) continue;
+        const jx = j % W, jy = (j / W) | 0;
+        if ((jx - sx) ** 2 + (jy - sy) ** 2 > raio2) continue;
+        const dr = px[j * 4] - r0, dg = px[j * 4 + 1] - g0, db = px[j * 4 + 2] - b0;
+        if (dr * dr + dg * dg + db * db < tol) { vis[j] = 1; f.push(j); }
+      }
+    }
+    fecharBuracos(mk, W, Math.max(0, bx0 - 1), Math.max(0, by0 - 1), Math.min(W - 1, bx1 + 1), Math.min(H - 1, by1 + 1));
   }
 
   // junta câmeras detectadas + retângulos desenhados numa máscara só (com folga) e o contorno dela
@@ -485,10 +576,20 @@ const Motor = (() => {
       ctx.strokeRect(-w / 2 - sel.tam * 0.1, -h / 2 - sel.tam * 0.05, w + sel.tam * 0.2, h + sel.tam * 0.1);
       ctx.restore();
     }
-    if (c && c.guiaCentro) {
-      ctx.save(); ctx.strokeStyle = '#3a7bff'; ctx.lineWidth = lw;
-      ctx.beginPath(); ctx.moveTo(L.caixa.cx, L.caixa.y); ctx.lineTo(L.caixa.cx, L.caixa.y + L.caixa.h); ctx.stroke();
-      ctx.restore();
+    // guias de centro: cruz fraca enquanto arrasta a foto; linha azul forte quando está centralizado (e grudou)
+    if (c && (c.cruz || c.guiaCentro || c.guiaMeio)) {
+      const k = L.caixa;
+      const linha = (forte, x0, y0, x1, y1) => {
+        ctx.save(); ctx.lineWidth = forte ? lw * 1.2 : lw * 0.8;
+        ctx.strokeStyle = forte ? '#3a7bff' : 'rgba(255,255,255,.75)';
+        if (!forte) { ctx.setLineDash([lw * 4, lw * 3]); ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 3; }
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.restore();
+      };
+      if (c.cruz || c.guiaCentro) linha(!!c.guiaCentro, k.cx, k.y, k.cx, k.y + k.h);
+      if (c.cruz || c.guiaMeio) linha(!!c.guiaMeio, k.x, k.cy, k.x + k.w, k.cy);
+      if (c.guiaCentro && c.guiaMeio) { // centro exato: marquinha no meio
+        ctx.save(); ctx.fillStyle = '#3a7bff'; ctx.beginPath(); ctx.arc(k.cx, k.cy, lw * 4, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
     }
   }
 
