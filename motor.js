@@ -218,35 +218,50 @@ const Motor = (() => {
     L.temCam = !!L.camAuto || (modelo.cams || []).length > 0;
   }
 
-  // "Limpar detalhes": no miolo da capinha fica só a luz geral (curvatura, reflexo largo);
-  // logo, textos e marcas do aparelho que aparecem na foto base somem. A borda curva continua com a luz original.
+  // "Limpar": apaga da luz só os traços finos do aparelho (logo, letras, "50MP") com um filtro de mediana.
+  // Reflexos largos, brilho e curvatura da capinha passam intactos (a mediana preserva o que é largo e suave).
   function suavizarLuz(L, lum, camPx) {
     const { W, H, m, caixa, modelo } = L, N = W * H;
     const forca = (modelo.limpar ?? 70) / 100;
     if (forca <= 0) return;
-    const r = Math.max(2, caixa.w * 0.06 * forca);
-    // convolução normalizada: só pixels da capinha (sem câmera) entram na média, assim não escurece perto da câmera
-    const val = novoCanvas(W, H), pes = novoCanvas(W, H);
-    const vd = val.getContext('2d').createImageData(W, H), pd = pes.getContext('2d').createImageData(W, H);
-    for (let i = 0; i < N; i++) {
-      const ok = m[i] && !camPx[i * 4 + 3];
-      const v = ok ? lum[i] : 0;
-      vd.data[i * 4] = vd.data[i * 4 + 1] = vd.data[i * 4 + 2] = v; vd.data[i * 4 + 3] = 255;
-      pd.data[i * 4] = pd.data[i * 4 + 1] = pd.data[i * 4 + 2] = ok ? 255 : 0; pd.data[i * 4 + 3] = 255;
+    // trabalha em meia resolução (rápido) e volta
+    const sc = W > 700 ? 0.5 : 1, w2 = Math.round(W * sc), h2 = Math.round(H * sc), N2 = w2 * h2;
+    const l2 = new Uint8Array(N2), ok2 = new Uint8Array(N2);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+      const i = Math.min(H - 1, Math.round(y / sc)) * W + Math.min(W - 1, Math.round(x / sc));
+      l2[y * w2 + x] = lum[i]; ok2[y * w2 + x] = m[i] && !camPx[i * 4 + 3] ? 1 : 0;
     }
-    val.getContext('2d').putImageData(vd, 0, 0); pes.getContext('2d').putImageData(pd, 0, 0);
-    const borrar = (c, raio) => { const o = novoCanvas(W, H), x = o.getContext('2d'); x.filter = `blur(${raio}px)`; x.drawImage(c, 0, 0); return x.getImageData(0, 0, W, H).data; };
-    const bv = borrar(val, r), bp = borrar(pes, r);
-    // peso do miolo: 1 dentro, 0 na faixa da borda (onde a curvatura precisa da luz original)
-    const faixa = Math.max(3, caixa.w * 0.035);
+    const r = Math.max(2, Math.round(caixa.w * sc * 0.06 * forca));
+    // mediana por janela deslizante (histograma), só com pixels da capinha
+    const med = new Uint8Array(N2), hist = new Int32Array(256);
+    for (let y = 0; y < h2; y++) {
+      hist.fill(0); let cont = 0;
+      const y0 = Math.max(0, y - r), y1 = Math.min(h2 - 1, y + r);
+      const col = (x, s) => { if (x < 0 || x >= w2) return; for (let yy = y0; yy <= y1; yy++) { const j = yy * w2 + x; if (ok2[j]) { hist[l2[j]] += s; cont += s; } } };
+      for (let x = -r; x < r; x++) col(x, 1);
+      for (let x = 0; x < w2; x++) {
+        col(x + r, 1); col(x - r - 1, -1);
+        const i = y * w2 + x;
+        if (!ok2[i] || !cont) { med[i] = l2[i]; continue; }
+        let a = 0, v = 0; const meio = cont / 2;
+        for (; v < 256; v++) { a += hist[v]; if (a >= meio) break; }
+        med[i] = v;
+      }
+    }
+    // peso: miolo 1, faixa da borda curva 0 (lá a luz original fica)
+    const faixa = Math.max(3, caixa.w * 0.025);
     const mi = novoCanvas(W, H), mx = mi.getContext('2d');
     mx.filter = `blur(${faixa}px)`; mx.drawImage(L.mascara, 0, 0);
     const md = mx.getImageData(0, 0, W, H).data;
-    for (let i = 0; i < N; i++) {
-      if (!m[i] || bp[i * 4] < 8) continue;
-      const liso = bv[i * 4] / bp[i * 4] * 255;
-      const w = Math.min(1, Math.max(0, (md[i * 4 + 3] / 255 - 0.55) / 0.35)) * Math.min(1, forca * 1.4);
-      lum[i] = lum[i] * (1 - w) + liso * w;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (!m[i]) continue;
+      const w = Math.min(1, Math.max(0, (md[i * 4 + 3] / 255 - 0.55) / 0.35));
+      if (!w) continue;
+      // mediana em meia resolução, amostrada com interpolação
+      const fx = Math.min(w2 - 1.001, x * sc), fy = Math.min(h2 - 1.001, y * sc), ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy;
+      const j = iy * w2 + ix;
+      const mv = (med[j] * (1 - ax) + med[j + 1] * ax) * (1 - ay) + (med[j + w2] * (1 - ax) + med[j + w2 + 1] * ax) * ay;
+      lum[i] = lum[i] * (1 - w) + mv * w;
     }
   }
 
