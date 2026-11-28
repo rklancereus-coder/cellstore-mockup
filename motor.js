@@ -1,7 +1,9 @@
 // Motor de camadas: a partir da foto da capinha lisa gera máscara, sombra e brilho,
 // e compõe a arte do cliente por cima como se estivesse impressa.
 const Motor = (() => {
-  const MAX_LADO = 1800;
+  // o mockup é montado nesta resolução (lado maior): fotos de modelo pequenas são ampliadas para a arte
+  // do cliente não ser reduzida e depois esticada (ficava borrada na tela e na prévia)
+  const ALVO_LADO = 2400;
   const DPI = 300;
 
   function novoCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
@@ -101,10 +103,10 @@ const Motor = (() => {
   // ---------- preparação das camadas de um modelo ----------
   async function preparar(modelo) {
     const img = await carregarImagem(modelo.base);
-    const esc = Math.min(1, MAX_LADO / Math.max(img.naturalWidth, img.naturalHeight));
+    const esc = Math.min(3, ALVO_LADO / Math.max(img.naturalWidth, img.naturalHeight));
     const W = Math.round(img.naturalWidth * esc), H = Math.round(img.naturalHeight * esc);
-    const base = novoCanvas(W, H);
-    base.getContext('2d').drawImage(img, 0, 0, W, H);
+    const base = novoCanvas(W, H), bx = base.getContext('2d');
+    bx.imageSmoothingQuality = 'high'; bx.drawImage(img, 0, 0, W, H);
     const L = { W, H, base, modelo, tmpA: novoCanvas(W, H), tmpB: novoCanvas(W, H) };
     L.dados = base.getContext('2d').getImageData(0, 0, W, H);
     // recorte de câmera aprovado e salvo no cadastro: usado como está (não muda com melhorias da detecção)
