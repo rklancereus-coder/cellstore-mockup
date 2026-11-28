@@ -474,6 +474,7 @@
       if (up.error) throw up.error;
       const r = await sb.from('pedidos').update({ arte_path: caminho }).eq('id', id);
       if (r.error) throw r.error;
+      if (!pronto) guardarMiniatura(id); // miniatura do mockup para o Portal (se falhar, o Portal mostra a foto)
       aviso(sozinho ? `Arquivo de impressão guardado no pedido #${id}: já aparece no Portal` : `Prévia copiada e arquivo de impressão guardado no pedido #${id}`);
       return true;
     } catch (er) {
@@ -481,6 +482,22 @@
       aviso('Atenção: o arquivo de impressão NÃO foi guardado no pedido' + (er && er.message ? ' (' + er.message + ')' : ''));
       return false;
     }
+  }
+
+  // miniatura leve do mockup aprovado (só a capinha, ~260 px), em artes/<id>-previa.png
+  async function guardarMiniatura(id) {
+    try {
+      const L = E.L, comp = Motor.novoCanvas(L.W, L.H);
+      Motor.compor(L, comp, conteudo(false), false);
+      const k = L.caixa, larg = 260, alt = Math.round(larg * k.h / k.w);
+      const c = Motor.novoCanvas(larg, alt), x = c.getContext('2d');
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(L.mascara, k.x, k.y, k.w, k.h, 0, 0, larg, alt);
+      x.globalCompositeOperation = 'source-in';
+      x.drawImage(comp, k.x, k.y, k.w, k.h, 0, 0, larg, alt);
+      const png = await new Promise(ok => c.toBlob(ok, 'image/png'));
+      await sb.storage.from('artes').upload(`${id}-previa.png`, png, { upsert: true, contentType: 'image/png' });
+    } catch (er) { console.warn('miniatura não guardada', er); }
   }
 
   // ---------- costura com o Portal: pedido chega pelo link #pedido=ID sem recarregar a página ----------
