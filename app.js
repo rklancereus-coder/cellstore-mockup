@@ -225,7 +225,7 @@ function desenharCad() {
 function pontoCanvas(cv, e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
 {
   const cv = $('#cvCad');
-  cv.addEventListener('pointerdown', e => { if (!C.L) return; const p = pontoCanvas(cv, e); C.arrasto = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointerdown', e => { if (!C.L) return; const p = pontoCanvas(cv, e); C.arrasto = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; try { cv.setPointerCapture(e.pointerId); } catch { } });
   cv.addEventListener('pointermove', e => { if (!C.arrasto) return; const p = pontoCanvas(cv, e); C.arrasto.x1 = p.x; C.arrasto.y1 = p.y; desenharCad(); });
   cv.addEventListener('pointerup', () => {
     const r = C.arrasto; C.arrasto = null; if (!r) return;
@@ -281,7 +281,7 @@ function encaixar() {
 async function abrirFoto(arquivo) {
   if (!arquivo || !arquivo.type.startsWith('image/')) return aviso('Isso não é uma imagem');
   try { E.foto = await Motor.carregarImagem(arquivo); } catch (e) { return aviso(e.message); }
-  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null; E.antesIA = null;
+  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null; E.antesIA = null; E.somentePrevia = false;
   $('#btDesfazerIA').hidden = true; $('#barraIA').hidden = true;
   $('#opcRecorte').hidden = true; $('#btRecortar').hidden = false; $('#barraRecorte').hidden = true; marcarPincel();
   E.arteNome = (arquivo.name || '').replace(/\.[^.]+$/, '');
@@ -327,6 +327,7 @@ function desenharEditor() {
 function atualizarQualidade() {
   const box = $('#qual');
   if (!E.arte || !E.L) { box.hidden = true; return; }
+  if (E.somentePrevia) { box.hidden = false; box.className = "qual meio"; $("#qualTxt").textContent = "Imagem do catálogo: só para a prévia"; $("#qualDpi").textContent = "Para imprimir, use o arquivo original da estampa."; return; }
   const dpi = Math.round(Motor.dpiEfetivo(E.L, E.tf));
   let cls = '', txt = 'Ótima para imprimir';
   if (dpi < 110) { cls = 'ruim'; txt = 'Vai sair borrada: peça foto maior'; }
@@ -420,7 +421,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281034', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281117', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -499,7 +500,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281034', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281117', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -608,7 +609,7 @@ function pincelar(p, inicio) {
     if (!E.L) return;
     const p = pontoCanvas(cv, e);
     if (!ponteiros.size && E.pincel && E.alfa && E.tf && $('#ckRecorte').checked) {
-      alvo = 'pincel'; ultimo = p; cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, p);
+      alvo = 'pincel'; ultimo = p; try { cv.setPointerCapture(e.pointerId); } catch { } ponteiros.set(e.pointerId, p);
       pincelar(p, true); desenharEditor(); return;
     }
     if (!ponteiros.size) {
@@ -617,7 +618,7 @@ function pincelar(p, inicio) {
       else if (E.tf) alvo = 'foto';
       else { alvo = null; if (E.sel) { E.sel = null; painelTexto(); desenharEditor(); } return; }
     }
-    cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, p); reiniciar(); cv.classList.add('arrastando');
+    try { cv.setPointerCapture(e.pointerId); } catch { } ponteiros.set(e.pointerId, p); reiniciar(); cv.classList.add('arrastando');
   });
   cv.addEventListener('pointermove', e => {
     if (E.pincel && E.alfa && $('#ckRecorte').checked) {
@@ -790,18 +791,22 @@ $('#btAprov').onclick = async () => {
   }
   const b = $('#btAprov'); b.disabled = true;
   try {
-    const temFoto = !!E.arte, temTexto = E.textos.some(t => t.txt.trim());
-    const nomes = E.textos.filter(t => t.txt.trim()).map(t => t.txt.trim().replace(/\n/g, ' '));
-    const tipo = temFoto && temTexto ? 'Foto + ' + (nomes[0].length > 14 ? 'texto' : '“' + nomes[0] + '”')
-      : temFoto ? 'Com foto' : temTexto ? 'Nome “' + nomes[0] + '”' : 'Personalizada';
-    const c = await Previa.gerar(E.L, conteudo(false), {
-      cliente: $('#inNome').value.trim(), modelo: E.L.modelo.nome.replace(/\s*\(.*\)$/, ''), tipo,
-      data: new Date().toLocaleDateString('pt-BR'),
-    });
+    const c = await montarPrevia();
     baixar(await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92)), nomeArquivo('previa').replace(/\.png$/, '.jpg'));
   } catch (e) { console.error(e); aviso('Não consegui montar a prévia'); }
   b.disabled = false;
 };
+// prévia apresentável (usada no download e no envio ao cliente)
+async function montarPrevia() {
+  const temFoto = !!E.arte, temTexto = E.textos.some(t => t.txt.trim());
+  const nomes = E.textos.filter(t => t.txt.trim()).map(t => t.txt.trim().replace(/\n/g, ' '));
+  const tipo = E.tipoPedido || (temFoto && temTexto ? 'Foto + ' + (nomes[0].length > 14 ? 'texto' : '“' + nomes[0] + '”')
+    : temFoto ? 'Com foto' : temTexto ? 'Nome “' + nomes[0] + '”' : 'Personalizada');
+  return Previa.gerar(E.L, conteudo(false), {
+    cliente: $('#inNome').value.trim(), modelo: E.L.modelo.nome.replace(/\s*\(.*\)$/, ''), tipo,
+    data: new Date().toLocaleDateString('pt-BR'),
+  });
+}
 $('#btImpr').onclick = async () => {
   if (!E.L || !Motor.temConteudo(conteudo(false))) return;
   const dpi = E.arte ? Motor.dpiEfetivo(E.L, E.tf) : 999;

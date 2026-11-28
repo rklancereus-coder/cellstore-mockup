@@ -120,6 +120,17 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 @keyframes anda{to{background-position:-200% 0}}
 .barra.anda span{color:#fff}
 .palco canvas.pincel{cursor:crosshair}
+.pedido{background:#f8f6fc;border:1px solid var(--linha);border-radius:12px;padding:12px;margin:-4px 0 0}
+.pedido form{gap:6px}
+.pedido form input{flex:1}
+.cartao-pedido{font-size:13px;line-height:1.45;background:#fff;border:1px solid var(--linha);border-left:4px solid var(--mag);border-radius:8px;padding:8px 10px}
+.cartao-pedido b{font-weight:700}
+.cartao-pedido .alerta{color:var(--ruim);display:block;margin-top:4px}
+.btn.whats{background:#1fa855;border-color:#1fa855;color:#fff}
+.btn.whats:hover{background:#178a45}
+.janela{position:fixed;inset:0;background:rgba(11,8,22,.55);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+.caixa-login{background:#fff;border-radius:16px;padding:22px;width:min(360px,100%);display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.caixa-login h3{margin:0;font-size:17px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--esc);color:#fff;padding:10px 18px;border-radius:999px;transition:.25s;opacity:0;z-index:9;max-width:90vw}
 .toast.on{transform:translateX(-50%);opacity:1}
 

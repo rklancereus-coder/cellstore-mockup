@@ -9,10 +9,10 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="icone-180.png">
-<script>window.VERSAO = "202611281034";</script>
+<script>window.VERSAO = "202611281117";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Great+Vibes&family=Dancing+Script:wght@700&family=Pacifico&family=Sacramento&family=Allura&family=Satisfy&family=Lobster&family=Bebas+Neue&family=Anton&family=Fredoka:wght@600&family=Baloo+2:wght@800&family=Playfair+Display:ital,wght@1,700&family=Cinzel:wght@700&family=Caveat:wght@700&family=Amatic+SC:wght@700&family=Permanent+Marker&family=Bungee&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=202611281034">
+<link rel="stylesheet" href="estilo.css?v=202611281117">
 </head>
 <body>
 <header class="topo">
@@ -35,6 +35,14 @@
   </section>
 
   <aside class="painel">
+    <div class="bloco pedido">
+      <div class="rotlinha"><label class="rot">Pedido do Portal</label><button class="btn mini-btn" id="btConta">Entrar</button></div>
+      <form class="linha" id="formPedido">
+        <input type="text" id="inPedido" inputmode="numeric" placeholder="Nº do pedido (ex.: 1234)" autocomplete="off">
+        <button class="btn prim" id="btBuscar" type="submit">Buscar</button>
+      </form>
+      <div class="cartao-pedido" id="cartaoPedido" hidden></div>
+    </div>
     <div class="bloco">
       <label class="rot">Modelo</label>
       <select id="selModelo"></select>
@@ -118,6 +126,13 @@
       <input type="text" id="inNome" placeholder="Nome do cliente ou nº do pedido">
       <button class="btn prim" id="btAprov">⬇ Imagem para aprovação</button>
       <label class="chk"><input type="checkbox" id="ckPrevia" checked> Prévia apresentável (fundo e dados do pedido)</label>
+      <button class="btn whats" id="btEnviarCliente" hidden>Enviar ao cliente no WhatsApp</button>
+      <details class="opc" id="opcMensagem" hidden>
+        <summary>Mensagem ao cliente</summary>
+        <textarea id="txMensagem" rows="6"></textarea>
+        <small class="ajuda">Use {nome}, {celular} e {pedido}: são trocados pelos dados do pedido.</small>
+        <button class="btn mini-btn" id="btMsgPadrao" type="button">Voltar ao texto padrão</button>
+      </details>
       <button class="btn" id="btImpr">⬇ Arquivo de impressão (300 dpi)</button>
       <details class="opc">
         <summary>Opções de impressão</summary>
@@ -198,10 +213,23 @@
   </section>
 </main>
 
+<div class="janela" id="janelaLogin" hidden>
+  <form class="caixa-login" id="formLogin">
+    <h3>Entrar com o acesso da fábrica</h3>
+    <p class="ajuda">O mesmo usuário e senha do Portal de pedidos.</p>
+    <input type="text" id="inUsuario" placeholder="Usuário (ex.: fabrica)" autocomplete="username" required>
+    <input type="password" id="inSenha" placeholder="Senha" autocomplete="current-password" required>
+    <small class="ajuda alerta" id="erroLogin"></small>
+    <div class="botoes"><button class="btn" type="button" id="btFecharLogin">Cancelar</button><button class="btn prim" type="submit">Entrar</button></div>
+  </form>
+</div>
 <div class="toast" id="toast"></div>
-<script src="db.js?v=202611281034"></script>
-<script src="motor.js?v=202611281034"></script>
-<script src="previa.js?v=202611281034"></script>
-<script src="app.js?v=202611281034"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js?v=202611281117"></script>
+<script src="db.js?v=202611281117"></script>
+<script src="motor.js?v=202611281117"></script>
+<script src="previa.js?v=202611281117"></script>
+<script src="app.js?v=202611281117"></script>
+<script src="pedido.js?v=202611281117"></script>
 </body>
 </html>
