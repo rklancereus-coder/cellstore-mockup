@@ -193,3 +193,6 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .aviso-item.nao-lido .tx{font-weight:700}
 .aviso-item.nao-lido{background:#fdf2f8}
 .sem-avisos{color:var(--fg2);font-size:13px;text-align:center;padding:24px 0}
+
+.silhueta{height:min(74%,560px);width:auto;opacity:.9}
+.silhueta[hidden]{display:none}

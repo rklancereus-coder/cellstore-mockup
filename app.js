@@ -46,11 +46,9 @@ async function criarDemo() {
 
 function preencherSelect() {
   const sel = $('#selModelo'), atual = sel.value;
-  sel.innerHTML = modelos.length ? modelos.map(m => `<option value="${m.id}">${m.nome}</option>`).join('')
+  sel.innerHTML = modelos.length ? '<option value="">Escolha o modelo…</option>' + modelos.map(m => `<option value="${m.id}">${m.nome}</option>`).join('')
     : '<option value="">Cadastre um modelo na aba Modelos</option>';
-  if (modelos.some(m => m.id === atual)) sel.value = atual;
-  const salvo = localStorageGet('ultimoModelo');
-  if (!atual && salvo && modelos.some(m => m.id === salvo)) sel.value = salvo;
+  if (modelos.some(m => m.id === atual)) sel.value = atual; // abre leve: nenhum modelo carregado até você escolher
 }
 function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch { } }
@@ -298,7 +296,7 @@ async function abrirFoto(arquivo) {
   E.arteNome = (arquivo.name || '').replace(/\.[^.]+$/, '');
   E.tf = null;
   if (!E.L) await trocarModelo();
-  if (E.L) encaixar();
+  if (E.L) encaixar(); else aviso('Foto carregada: agora escolha o modelo do celular');
   $('#ajustes').hidden = false;
   desenharEditor();
 }
@@ -323,7 +321,11 @@ function desenharEditor() {
     $('#vazioEditor').hidden = tem;
     $('#dicaPalco').hidden = !tem;
     $('#saidas').hidden = !tem;
-    if (!E.L) { cv.width = 1; cv.height = 1; return; }
+    // sem modelo escolhido: só a silhueta leve (nada é carregado até escolher)
+    $('#silhueta').hidden = !!E.L; cv.hidden = !E.L;
+    $('#vazioEditor').querySelector('p').innerHTML = E.L ? '<b>Arraste a foto do cliente aqui</b><br>ou clique em “Enviar foto”'
+      : '<b>Escolha o modelo do celular</b><br>ou busque o pedido ao lado';
+    if (!E.L) { $('#vazioEditor').hidden = false; return; }
     Motor.compor(E.L, cv, conteudo(), $('#ckGuias').checked && tem);
     if (E.cursorPincel) {
       const x = cv.getContext('2d'), c = E.cursorPincel;
@@ -432,7 +434,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281316', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281538', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -511,7 +513,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281316', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281538', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }

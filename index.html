@@ -9,10 +9,10 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="icone-180.png">
-<script>window.VERSAO = "202611281316";</script>
+<script>window.VERSAO = "202611281538";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Great+Vibes&family=Dancing+Script:wght@700&family=Pacifico&family=Sacramento&family=Allura&family=Satisfy&family=Lobster&family=Bebas+Neue&family=Anton&family=Fredoka:wght@600&family=Baloo+2:wght@800&family=Playfair+Display:ital,wght@1,700&family=Cinzel:wght@700&family=Caveat:wght@700&family=Amatic+SC:wght@700&family=Permanent+Marker&family=Bungee&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=202611281316">
+<link rel="stylesheet" href="estilo.css?v=202611281538">
 </head>
 <body>
 <header class="topo">
@@ -36,6 +36,14 @@
 <main id="tela-editor" class="tela">
   <section class="palco" id="palco">
     <canvas id="cv"></canvas>
+    <svg class="silhueta" id="silhueta" viewBox="0 0 220 440" aria-hidden="true">
+      <defs><linearGradient id="gSil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9d4e4"/><stop offset="1" stop-color="#bfb7d0"/></linearGradient></defs>
+      <ellipse cx="114" cy="428" rx="86" ry="9" fill="#000" opacity=".08"/>
+      <rect x="10" y="6" width="200" height="412" rx="36" fill="url(#gSil)"/>
+      <rect x="10" y="6" width="200" height="412" rx="36" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>
+      <rect x="26" y="22" width="78" height="78" rx="20" fill="#aaa1bd"/>
+      <circle cx="48" cy="44" r="13" fill="#958ba9"/><circle cx="48" cy="78" r="13" fill="#958ba9"/><circle cx="82" cy="61" r="13" fill="#958ba9"/>
+    </svg>
     <div class="vazio" id="vazioEditor">
       <p><b>Arraste a foto do cliente aqui</b><br>ou clique em “Enviar foto”</p>
     </div>
@@ -250,11 +258,11 @@
 </div>
 <div class="toast" id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js?v=202611281316"></script>
-<script src="db.js?v=202611281316"></script>
-<script src="motor.js?v=202611281316"></script>
-<script src="previa.js?v=202611281316"></script>
-<script src="app.js?v=202611281316"></script>
-<script src="pedido.js?v=202611281316"></script>
+<script src="config.js?v=202611281538"></script>
+<script src="db.js?v=202611281538"></script>
+<script src="motor.js?v=202611281538"></script>
+<script src="previa.js?v=202611281538"></script>
+<script src="app.js?v=202611281538"></script>
+<script src="pedido.js?v=202611281538"></script>
 </body>
 </html>
