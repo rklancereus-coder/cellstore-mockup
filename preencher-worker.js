@@ -51,8 +51,9 @@ onmessage = async e => {
     };
     const saida = (await sessao.run(entradas))[sessao.outputNames[0]];
     const d = saida.data, out = new Uint8ClampedArray(N * 4);
-    // saída 0..255 (algumas versões devolvem 0..1)
-    let max = 0; for (let i = 0; i < Math.min(d.length, 5000); i++) if (d[i] > max) max = d[i];
+    // saída 0..255 (algumas versões devolvem 0..1). Confere a imagem INTEIRA, nos 3 canais:
+    // olhar só o vermelho do topo errava em artes escuras/azuis (sem vermelho) e estourava para o branco.
+    let max = 0; for (let i = 0; i < d.length; i++) if (d[i] > max) max = d[i];
     const k = max <= 1.5 ? 255 : 1;
     for (let i = 0; i < N; i++) { for (let c = 0; c < 3; c++) out[i * 4 + c] = d[c * N + i] * k; out[i * 4 + 3] = 255; }
     postMessage({ tipo: 'pronto', rgba: out, ms: Math.round(performance.now() - t0) }, [out.buffer]);
