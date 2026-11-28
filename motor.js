@@ -218,6 +218,38 @@ const Motor = (() => {
     L.temCam = !!L.camAuto || (modelo.cams || []).length > 0;
   }
 
+  // "Limpar detalhes": no miolo da capinha fica só a luz geral (curvatura, reflexo largo);
+  // logo, textos e marcas do aparelho que aparecem na foto base somem. A borda curva continua com a luz original.
+  function suavizarLuz(L, lum, camPx) {
+    const { W, H, m, caixa, modelo } = L, N = W * H;
+    const forca = (modelo.limpar ?? 70) / 100;
+    if (forca <= 0) return;
+    const r = Math.max(2, caixa.w * 0.06 * forca);
+    // convolução normalizada: só pixels da capinha (sem câmera) entram na média, assim não escurece perto da câmera
+    const val = novoCanvas(W, H), pes = novoCanvas(W, H);
+    const vd = val.getContext('2d').createImageData(W, H), pd = pes.getContext('2d').createImageData(W, H);
+    for (let i = 0; i < N; i++) {
+      const ok = m[i] && !camPx[i * 4 + 3];
+      const v = ok ? lum[i] : 0;
+      vd.data[i * 4] = vd.data[i * 4 + 1] = vd.data[i * 4 + 2] = v; vd.data[i * 4 + 3] = 255;
+      pd.data[i * 4] = pd.data[i * 4 + 1] = pd.data[i * 4 + 2] = ok ? 255 : 0; pd.data[i * 4 + 3] = 255;
+    }
+    val.getContext('2d').putImageData(vd, 0, 0); pes.getContext('2d').putImageData(pd, 0, 0);
+    const borrar = (c, raio) => { const o = novoCanvas(W, H), x = o.getContext('2d'); x.filter = `blur(${raio}px)`; x.drawImage(c, 0, 0); return x.getImageData(0, 0, W, H).data; };
+    const bv = borrar(val, r), bp = borrar(pes, r);
+    // peso do miolo: 1 dentro, 0 na faixa da borda (onde a curvatura precisa da luz original)
+    const faixa = Math.max(3, caixa.w * 0.035);
+    const mi = novoCanvas(W, H), mx = mi.getContext('2d');
+    mx.filter = `blur(${faixa}px)`; mx.drawImage(L.mascara, 0, 0);
+    const md = mx.getImageData(0, 0, W, H).data;
+    for (let i = 0; i < N; i++) {
+      if (!m[i] || bp[i * 4] < 8) continue;
+      const liso = bv[i * 4] / bp[i * 4] * 255;
+      const w = Math.min(1, Math.max(0, (md[i * 4 + 3] / 255 - 0.55) / 0.35)) * Math.min(1, forca * 1.4);
+      lum[i] = lum[i] * (1 - w) + liso * w;
+    }
+  }
+
   // sombra (multiplicar) e brilho (clarear) tirados da própria foto
   function recalcularLuz(L) {
     const { W, H, modelo, m } = L, px = L.dados.data;
@@ -234,6 +266,7 @@ const Motor = (() => {
     // referência = tom mais comum do branco da capinha (percentil 60)
     let acc = 0, ref = 230;
     for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.6) { ref = Math.max(40, v); break; } }
+    suavizarLuz(L, lum, camPx);
     const kS = modelo.sombra ?? 0.85, kB = modelo.brilho ?? 0.7;
     const sombra = novoCanvas(W, H), luz = novoCanvas(W, H);
     const sd = sombra.getContext('2d').createImageData(W, H), ld = luz.getContext('2d').createImageData(W, H);

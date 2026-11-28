@@ -106,8 +106,8 @@ function abrirCadastro(m) {
   C.m.base = m ? m.base : null; C.L = null;
   $('.lista-modelos').hidden = true; $('#cadastro').hidden = false;
   $('#cadNome').value = C.m.nome; $('#cadW').value = C.m.w; $('#cadH').value = C.m.h;
-  C.m.camAuto = C.m.camAuto !== false; C.m.camLimiar = C.m.camLimiar ?? 0.6; C.m.camFolga = C.m.camFolga ?? 6;
-  for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100], ['#cadCamLimiar', 'camLimiar', 100], ['#cadCamFolga', 'camFolga', 1]])
+  C.m.camAuto = C.m.camAuto !== false; C.m.camLimiar = C.m.camLimiar ?? 0.6; C.m.camFolga = C.m.camFolga ?? 6; C.m.limpar = C.m.limpar ?? 70;
+  for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100], ['#cadCamLimiar', 'camLimiar', 100], ['#cadCamFolga', 'camFolga', 1], ['#cadLimpar', 'limpar', 1]])
     $(id).value = Math.round(C.m[campo] * mult);
   $('#cadCamAuto').checked = C.m.camAuto;
   atualizarRotulosCad(); listarCams(); infoCams();
@@ -157,11 +157,13 @@ ligarFaixa('#cadLimiar', 'limiar', 1, () => { clearTimeout(tLimiar); tLimiar = s
 ligarFaixa('#cadRaio', 'raio', 1, () => luzCad());
 ligarFaixa('#cadSombra', 'sombra', 100, () => luzCad());
 ligarFaixa('#cadBrilho', 'brilho', 100, () => luzCad());
+let tLimpar; ligarFaixa('#cadLimpar', 'limpar', 1, () => { clearTimeout(tLimpar); tLimpar = setTimeout(luzCad, 120); });
 $('#ckTeste').onchange = desenharCad;
 function luzCad() { if (C.L) { C.L.modelo = C.m; Motor.recalcularLuz(C.L); } desenharCad(); }
 function atualizarRotulosCad() {
   $('#vLimiar').textContent = C.m.limiar; $('#vRaio').textContent = C.m.raio + '%';
   $('#vSombra').textContent = Math.round(C.m.sombra * 100) + '%'; $('#vBrilho').textContent = Math.round(C.m.brilho * 100) + '%';
+  $('#vLimpar').textContent = (C.m.limpar ?? 70) + '%';
   $('#vCamLimiar').textContent = Math.round((C.m.camLimiar ?? 0.6) * 100) + '%'; $('#vCamFolga').textContent = C.m.camFolga ?? 6;
 }
 function listarCams() {
@@ -405,7 +407,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611280057', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611280110', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -484,7 +486,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280057', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280110', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -763,9 +765,24 @@ Promise.all(FONTES.map(([f, p]) => document.fonts.load(`${p} 40px "${f}"`).catch
 const nomeArquivo = tipo => `${tipo}-${slug($('#inNome').value || E.arteNome || 'cliente')}-${slug(E.L.modelo.nome)}-${hoje()}.png`;
 $('#btAprov').onclick = async () => {
   if (!E.L || !Motor.temConteudo(conteudo(false))) return;
-  const c = Motor.novoCanvas(E.L.W, E.L.H);
-  Motor.compor(E.L, c, conteudo(false), false);
-  baixar(await new Promise(ok => c.toBlob(ok, 'image/png')), nomeArquivo('mockup'));
+  if (!$('#ckPrevia').checked) {
+    const c = Motor.novoCanvas(E.L.W, E.L.H);
+    Motor.compor(E.L, c, conteudo(false), false);
+    return baixar(await new Promise(ok => c.toBlob(ok, 'image/png')), nomeArquivo('mockup'));
+  }
+  const b = $('#btAprov'); b.disabled = true;
+  try {
+    const temFoto = !!E.arte, temTexto = E.textos.some(t => t.txt.trim());
+    const nomes = E.textos.filter(t => t.txt.trim()).map(t => t.txt.trim().replace(/\n/g, ' '));
+    const tipo = temFoto && temTexto ? 'Foto + ' + (nomes[0].length > 14 ? 'texto' : '“' + nomes[0] + '”')
+      : temFoto ? 'Com foto' : temTexto ? 'Nome “' + nomes[0] + '”' : 'Personalizada';
+    const c = await Previa.gerar(E.L, conteudo(false), {
+      cliente: $('#inNome').value.trim(), modelo: E.L.modelo.nome.replace(/\s*\(.*\)$/, ''), tipo,
+      data: new Date().toLocaleDateString('pt-BR'),
+    });
+    baixar(await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92)), nomeArquivo('previa').replace(/\.png$/, '.jpg'));
+  } catch (e) { console.error(e); aviso('Não consegui montar a prévia'); }
+  b.disabled = false;
 };
 $('#btImpr').onclick = async () => {
   if (!E.L || !Motor.temConteudo(conteudo(false))) return;

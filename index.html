@@ -9,10 +9,10 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="icone-180.png">
-<script>window.VERSAO = "202611280057";</script>
+<script>window.VERSAO = "202611280110";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Great+Vibes&family=Dancing+Script:wght@700&family=Pacifico&family=Sacramento&family=Allura&family=Satisfy&family=Lobster&family=Bebas+Neue&family=Anton&family=Fredoka:wght@600&family=Baloo+2:wght@800&family=Playfair+Display:ital,wght@1,700&family=Cinzel:wght@700&family=Caveat:wght@700&family=Amatic+SC:wght@700&family=Permanent+Marker&family=Bungee&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=202611280057">
+<link rel="stylesheet" href="estilo.css?v=202611280110">
 </head>
 <body>
 <header class="topo">
@@ -117,6 +117,7 @@
       <label class="rot">Exportar</label>
       <input type="text" id="inNome" placeholder="Nome do cliente ou nº do pedido">
       <button class="btn prim" id="btAprov">⬇ Imagem para aprovação</button>
+      <label class="chk"><input type="checkbox" id="ckPrevia" checked> Prévia apresentável (fundo e dados do pedido)</label>
       <button class="btn" id="btImpr">⬇ Arquivo de impressão (300 dpi)</button>
       <details class="opc">
         <summary>Opções de impressão</summary>
@@ -184,6 +185,8 @@
         <label class="rot">Realismo</label>
         <div class="linha"><span class="mini">Sombra</span><input type="range" id="cadSombra" min="0" max="100" value="85"><span class="val" id="vSombra">85%</span></div>
         <div class="linha"><span class="mini">Brilho</span><input type="range" id="cadBrilho" min="0" max="100" value="70"><span class="val" id="vBrilho">70%</span></div>
+        <div class="linha" title="Apaga da luz o logo, textos e marcas do aparelho que aparecem na foto"><span class="mini">Limpar</span><input type="range" id="cadLimpar" min="0" max="100" value="70"><span class="val" id="vLimpar">70%</span></div>
+        <small class="ajuda">“Limpar” tira logo e textos do aparelho que aparecem através da capinha.</small>
         <label class="chk"><input type="checkbox" id="ckTeste" checked> Testar com estampa</label>
       </div>
       <div class="bloco botoes">
@@ -195,8 +198,9 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<script src="db.js?v=202611280057"></script>
-<script src="motor.js?v=202611280057"></script>
-<script src="app.js?v=202611280057"></script>
+<script src="db.js?v=202611280110"></script>
+<script src="motor.js?v=202611280110"></script>
+<script src="previa.js?v=202611280110"></script>
+<script src="app.js?v=202611280110"></script>
 </body>
 </html>
