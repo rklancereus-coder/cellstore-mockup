@@ -218,6 +218,40 @@ const Motor = (() => {
     L.temCam = !!L.camAuto || (modelo.cams || []).length > 0;
   }
 
+  // preenche os buracos (valido=0) puxando a luz das bordas para dentro, em pirâmide (push-pull):
+  // funciona para buraco de qualquer tamanho e dá uma transição lisa.
+  function preencherBuracos(val, valido, w, h) {
+    const niveis = [];
+    let cw = w, chh = h, v = new Float32Array(w * h), p = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) if (valido[i]) { v[i] = val[i]; p[i] = 1; }
+    niveis.push({ w: cw, h: chh, v, p });
+    while (cw > 1 || chh > 1) {
+      const nw = Math.max(1, Math.ceil(cw / 2)), nh = Math.max(1, Math.ceil(chh / 2));
+      const nv = new Float32Array(nw * nh), np = new Float32Array(nw * nh);
+      for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
+        const i = y * cw + x, j = (y >> 1) * nw + (x >> 1);
+        nv[j] += v[i]; np[j] += p[i];
+      }
+      cw = nw; chh = nh; v = nv; p = np; niveis.push({ w: cw, h: chh, v, p });
+    }
+    // de cima para baixo: onde não há dado, usa o nível mais grosso (interpolado)
+    let ant = niveis[niveis.length - 1], cheio = new Float32Array(1);
+    cheio[0] = ant.p[0] ? ant.v[0] / ant.p[0] : 128;
+    for (let k = niveis.length - 2; k >= 0; k--) {
+      const n = niveis[k], f = new Float32Array(n.w * n.h);
+      for (let y = 0; y < n.h; y++) for (let x = 0; x < n.w; x++) {
+        const i = y * n.w + x;
+        const gx = Math.min(ant.w - 1, Math.max(0, (x - 0.5) / 2)), gy = Math.min(ant.h - 1, Math.max(0, (y - 0.5) / 2));
+        const x0 = gx | 0, y0 = gy | 0, x1 = Math.min(ant.w - 1, x0 + 1), y1 = Math.min(ant.h - 1, y0 + 1), ax = gx - x0, ay = gy - y0;
+        const g = (cheio[y0 * ant.w + x0] * (1 - ax) + cheio[y0 * ant.w + x1] * ax) * (1 - ay) + (cheio[y1 * ant.w + x0] * (1 - ax) + cheio[y1 * ant.w + x1] * ax) * ay;
+        const pe = Math.min(1, n.p[i]);
+        f[i] = n.p[i] ? (n.v[i] / n.p[i]) * pe + g * (1 - pe) : g;
+      }
+      ant = n; cheio = f;
+    }
+    return cheio;
+  }
+
   // "Limpar": apaga da luz só os traços finos do aparelho (logo, letras, "50MP") com um filtro de mediana.
   // Reflexos largos, brilho e curvatura da capinha passam intactos (a mediana preserva o que é largo e suave).
   function suavizarLuz(L, lum, camPx) {
@@ -232,36 +266,72 @@ const Motor = (() => {
       l2[y * w2 + x] = lum[i]; ok2[y * w2 + x] = m[i] && !camPx[i * 4 + 3] ? 1 : 0;
     }
     const r = Math.max(2, Math.round(caixa.w * sc * 0.06 * forca));
-    // mediana por janela deslizante (histograma), só com pixels da capinha
-    const med = new Uint8Array(N2), hist = new Int32Array(256);
-    for (let y = 0; y < h2; y++) {
-      hist.fill(0); let cont = 0;
-      const y0 = Math.max(0, y - r), y1 = Math.min(h2 - 1, y + r);
-      const col = (x, s) => { if (x < 0 || x >= w2) return; for (let yy = y0; yy <= y1; yy++) { const j = yy * w2 + x; if (ok2[j]) { hist[l2[j]] += s; cont += s; } } };
-      for (let x = -r; x < r; x++) col(x, 1);
-      for (let x = 0; x < w2; x++) {
-        col(x + r, 1); col(x - r - 1, -1);
-        const i = y * w2 + x;
-        if (!ok2[i] || !cont) { med[i] = l2[i]; continue; }
-        let a = 0, v = 0; const meio = cont / 2;
-        for (; v < 256; v++) { a += hist[v]; if (a >= meio) break; }
-        med[i] = v;
+    // mediana por janela deslizante (histograma), só com os pixels marcados como válidos
+    function mediana(valido, reserva) {
+      const med = new Uint8Array(N2), hist = new Int32Array(256);
+      for (let y = 0; y < h2; y++) {
+        hist.fill(0); let cont = 0;
+        const y0 = Math.max(0, y - r), y1 = Math.min(h2 - 1, y + r);
+        const col = (x, s) => { if (x < 0 || x >= w2) return; for (let yy = y0; yy <= y1; yy++) { const j = yy * w2 + x; if (valido[j]) { hist[l2[j]] += s; cont += s; } } };
+        for (let x = -r; x < r; x++) col(x, 1);
+        for (let x = 0; x < w2; x++) {
+          col(x + r, 1); col(x - r - 1, -1);
+          const i = y * w2 + x;
+          if (!ok2[i] || !cont) { med[i] = reserva ? reserva[i] : l2[i]; continue; }
+          let a = 0, v = 0; const meio = cont / 2;
+          for (; v < 256; v++) { a += hist[v]; if (a >= meio) break; }
+          med[i] = v;
+        }
       }
+      return med;
     }
+    // 1ª passada: acha o que destoa do entorno (logo, letras) e amplia um pouco a área (pega a borda suave)
+    const med1 = mediana(ok2);
+    const det = new Uint8Array(N2);
+    for (let i = 0; i < N2; i++) det[i] = ok2[i] && Math.abs(l2[i] - med1[i]) > 4 ? 1 : 0;
+    const rd = 3, dil = new Uint8Array(N2);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+      if (!det[y * w2 + x]) continue;
+      for (let yy = Math.max(0, y - rd); yy <= Math.min(h2 - 1, y + rd); yy++)
+        for (let xx = Math.max(0, x - rd); xx <= Math.min(w2 - 1, x + rd); xx++) dil[yy * w2 + xx] = 1;
+    }
+    // 2ª passada: luz do entorno calculada SEM o logo (senão o próprio logo vira referência)
+    const semLogo = new Uint8Array(N2);
+    for (let i = 0; i < N2; i++) semLogo[i] = ok2[i] && !dil[i] ? 1 : 0;
+    const med = preencherBuracos(l2, semLogo, w2, h2);
+    // área a trocar, com borda macia
+    const dc = novoCanvas(w2, h2), dx = dc.getContext('2d'), did = dx.createImageData(w2, h2);
+    for (let i = 0; i < N2; i++) did.data[i * 4 + 3] = dil[i] ? 255 : 0;
+    dx.putImageData(did, 0, 0);
+    const ds = novoCanvas(w2, h2), dsx = ds.getContext('2d');
+    dsx.filter = 'blur(1.5px)'; dsx.drawImage(dc, 0, 0);
+    const area = dsx.getImageData(0, 0, w2, h2).data;
     // peso: miolo 1, faixa da borda curva 0 (lá a luz original fica)
-    const faixa = Math.max(3, caixa.w * 0.025);
+    // REGRA PADRÃO (todos os modelos): a luz da foto fica idêntica à original (brilhos do aro, dos botões,
+    // do contorno da câmera, reflexos). Só onde há um traço que destoa do entorno (logo, letras) no miolo
+    // da capinha é que a luz é trocada pela do entorno — assim o logo do aparelho nunca aparece na arte.
+    const faixa = Math.max(3, caixa.w * 0.035);
     const mi = novoCanvas(W, H), mx = mi.getContext('2d');
     mx.filter = `blur(${faixa}px)`; mx.drawImage(L.mascara, 0, 0);
     const md = mx.getImageData(0, 0, W, H).data;
+    // perto da câmera também não mexe (é onde ficam os brilhos do contorno elevado)
+    const pc = novoCanvas(W, H), pcx = pc.getContext('2d');
+    pcx.filter = `blur(${Math.max(3, caixa.w * 0.03)}px)`;
+    for (let k = 0; k < 3; k++) pcx.drawImage(L.camMasc, 0, 0);
+    const perto = pcx.getImageData(0, 0, W, H).data;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x; if (!m[i]) continue;
-      const w = Math.min(1, Math.max(0, (md[i * 4 + 3] / 255 - 0.55) / 0.35));
-      if (!w) continue;
+      let w = Math.min(1, Math.max(0, (md[i * 4 + 3] / 255 - 0.55) / 0.35));
+      w *= 1 - Math.min(1, perto[i * 4 + 3] / 60);
+      if (w <= 0) continue;
       // mediana em meia resolução, amostrada com interpolação
       const fx = Math.min(w2 - 1.001, x * sc), fy = Math.min(h2 - 1.001, y * sc), ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy;
       const j = iy * w2 + ix;
-      const mv = (med[j] * (1 - ax) + med[j + 1] * ax) * (1 - ay) + (med[j + w2] * (1 - ax) + med[j + w2 + 1] * ax) * ay;
-      lum[i] = lum[i] * (1 - w) + mv * w;
+      const bil = a => (a[j] * (1 - ax) + a[j + 1] * ax) * (1 - ay) + (a[j + w2] * (1 - ax) + a[j + w2 + 1] * ax) * ay;
+      const s = ((area[j * 4 + 3] * (1 - ax) + area[(j + 1) * 4 + 3] * ax) * (1 - ay) + (area[(j + w2) * 4 + 3] * (1 - ax) + area[(j + w2 + 1) * 4 + 3] * ax) * ay) / 255;
+      if (s <= 0) continue; // fora do logo: luz idêntica à foto
+      const mv = bil(med);
+      lum[i] = lum[i] * (1 - w * s) + mv * w * s;
     }
   }
 
