@@ -106,6 +106,9 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .cores input[type=color]{width:30px;height:28px;border:0;padding:0;background:none;cursor:pointer}
 .linha input[type=color]{width:34px;height:28px;border:0;padding:0;background:none;cursor:pointer}
 .edtexto .grade4 .chk{font-size:13px}
+.btn.ia{background:linear-gradient(90deg,#6a4cf0,var(--mag));border:0;color:#fff}
+.btn.ia:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.55;cursor:wait}
 .btn.escuro{background:var(--esc);border-color:var(--esc);color:#fff}
 .btn.escuro:hover{background:#2a2140}
 .btn.ativo{background:#eef3ff;border-color:#3a7bff;color:#1f4fbf}

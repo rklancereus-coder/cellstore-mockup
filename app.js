@@ -266,7 +266,8 @@ function encaixar() {
 async function abrirFoto(arquivo) {
   if (!arquivo || !arquivo.type.startsWith('image/')) return aviso('Isso não é uma imagem');
   try { E.foto = await Motor.carregarImagem(arquivo); } catch (e) { return aviso(e.message); }
-  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null;
+  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null; E.antesIA = null;
+  $('#btDesfazerIA').hidden = true; $('#barraIA').hidden = true;
   $('#opcRecorte').hidden = true; $('#btRecortar').hidden = false; $('#barraRecorte').hidden = true; marcarPincel();
   E.arteNome = (arquivo.name || '').replace(/\.[^.]+$/, '');
   E.tf = null;
@@ -336,6 +337,144 @@ $('#btGiro90').onclick = () => { if (!E.tf) return; E.tf.rot = Math.round(E.tf.r
 $('#btEspelhar').onclick = () => { if (!E.tf) return; E.tf.flip = !E.tf.flip; desenharEditor(); };
 $('#btCentro').onclick = () => { if (!E.tf) return; E.tf.x = E.L.caixa.cx; E.tf.y = E.L.caixa.cy; desenharEditor(); };
 $('#ckGuias').onchange = desenharEditor;
+// ---------------- preencher com IA (grátis, no navegador) ----------------
+// Pega a foto do jeito que está posicionada, vê o que fica descoberto na capinha (com sangria)
+// e pede à IA para completar só essas partes. O resto continua com os pixels originais da foto.
+let trabIA = null;
+function montarAreaIA() {
+  const L = E.L, k = L.caixa, m = k.w * 0.04;
+  const R = { x: k.x - m, y: k.y - m, w: k.w + 2 * m, h: k.h + 2 * m };
+  // resolução: a da própria foto (sem inventar pixels), limitada para não pesar
+  const q = Math.min(1 / E.tf.s, 2400 / R.h, 4);
+  const W = Math.round(R.w * q), H = Math.round(R.h * q);
+  const c = Motor.novoCanvas(W, H), x = c.getContext('2d');
+  x.scale(q, q); x.translate(-R.x, -R.y);
+  x.translate(E.tf.x, E.tf.y); x.rotate(E.tf.rot); x.scale(E.tf.s * (E.tf.flip ? -1 : 1), E.tf.s);
+  x.drawImage(E.foto, -E.foto.naturalWidth / 2, -E.foto.naturalHeight / 2);
+  const px = c.getContext('2d').getImageData(0, 0, W, H).data;
+  let buracos = 0; for (let i = 3; i < px.length; i += 4) if (px[i] < 250) buracos++;
+  return { R, q, c, W, H, buracos: buracos / (W * H) };
+}
+
+$('#btPreencherIA').onclick = async () => {
+  if (!E.foto || !E.tf) return;
+  if ($('#ckRecorte').checked && E.alfa) { $('#ckRecorte').checked = false; gerarArte(); }
+  const A = montarAreaIA();
+  if (A.buracos < 0.002) return aviso('A foto já cobre a capinha inteira: nada para preencher');
+  const LADO = 512, N = LADO * LADO;
+  // imagem em 512×512 (esticada)
+  const p = Motor.novoCanvas(LADO, LADO), pc = p.getContext('2d');
+  pc.drawImage(A.c, 0, 0, LADO, LADO);
+  const atual = new Uint8ClampedArray(pc.getImageData(0, 0, LADO, LADO).data);
+  // distância (em px de 512) de cada buraco até a foto: preenche em faixas, de fora para dentro,
+  // assim a IA sempre continua o que está do lado (em vez de inventar um cenário novo)
+  const dist = new Float32Array(N).fill(Infinity), fila = new Int32Array(N); let fi = 0, ff = 0;
+  for (let i = 0; i < N; i++) if (atual[i * 4 + 3] >= 250) { dist[i] = 0; fila[ff++] = i; }
+  while (fi < ff) {
+    const i = fila[fi++], x = i % LADO;
+    for (const j of [x > 0 ? i - 1 : -1, x < LADO - 1 ? i + 1 : -1, i - LADO, i + LADO])
+      if (j >= 0 && j < N && dist[j] === Infinity) { dist[j] = dist[i] + 1; fila[ff++] = j; }
+  }
+  // 1) longe da foto: estica as cores da borda (cada buraco pega a cor do ponto da foto mais perto) e suaviza
+  const origem = new Int32Array(N).fill(-1);
+  for (let i = 0; i < N; i++) if (dist[i] === 0) origem[i] = i;
+  for (let k = 0; k < ff; k++) {
+    const i = fila[k], x = i % LADO;
+    for (const j of [x > 0 ? i - 1 : -1, x < LADO - 1 ? i + 1 : -1, i - LADO, i + LADO])
+      if (j >= 0 && j < N && dist[j] === dist[i] + 1 && origem[j] < 0) origem[j] = origem[i];
+  }
+  const esticado = new Uint8ClampedArray(atual);
+  for (let i = 0; i < N; i++) if (dist[i] > 0 && origem[i] >= 0) {
+    const o = origem[i] * 4; esticado[i * 4] = atual[o]; esticado[i * 4 + 1] = atual[o + 1]; esticado[i * 4 + 2] = atual[o + 2]; esticado[i * 4 + 3] = 255;
+  }
+  {
+    const ce = Motor.novoCanvas(LADO, LADO), cx = ce.getContext('2d');
+    cx.putImageData(new ImageData(esticado, LADO, LADO), 0, 0);
+    const bl = Motor.novoCanvas(LADO, LADO), bx = bl.getContext('2d');
+    bx.filter = 'blur(14px)'; bx.drawImage(ce, 0, 0); bx.filter = 'blur(28px)'; bx.globalAlpha = .6; bx.drawImage(ce, 0, 0);
+    const bd = bx.getImageData(0, 0, LADO, LADO).data;
+    for (let i = 0; i < N; i++) if (dist[i] > 0) {
+      const t = Math.min(1, dist[i] / 40); // perto da foto mantém mais detalhe, longe fica mais suave
+      for (let c = 0; c < 3; c++) atual[i * 4 + c] = esticado[i * 4 + c] * (1 - t) + bd[i * 4 + c] * t;
+      atual[i * 4 + 3] = 255;
+    }
+  }
+  // 2) IA só na faixa da emenda: cria textura e transição natural a partir da foto
+  const FAIXA = 90, passos = 1, limites = [FAIXA];
+
+  const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
+  barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
+  $('#btPreencherIA').disabled = true;
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=dev', { type: 'module' });
+  const fotoAtual = E.foto, tfAtual = { ...E.tf };
+  const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
+    trabIA.onmessage = ({ data: d }) => {
+      if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando preenchedor (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
+      else if (d.tipo === 'etapa') { barra.classList.add('anda'); txt.textContent = passos > 1 && /Preenchendo/.test(d.txt) ? `Preenchendo com IA (parte ${passo} de ${passos})…` : d.txt; }
+      else if (d.tipo === 'erro') falha(new Error(d.txt));
+      else ok(d);
+    };
+    trabIA.postMessage({ rgba, mascara });
+  });
+  let ms = 0;
+  try {
+    for (let k = 0; k < passos; k++) {
+      // máscara desta faixa (um pouco maior para a emenda sumir); o que já foi preenchido vira "conhecido"
+      const mascara = new Uint8Array(N);
+      for (let i = 0; i < N; i++) if (dist[i] > 0 && dist[i] <= limites[k]) mascara[i] = 255;
+      const envio = new Uint8ClampedArray(atual);
+      const d = await rodar(envio, mascara, k + 1);
+      ms += d.ms;
+      for (let i = 0; i < N; i++) if (mascara[i]) {
+        const w = dist[i] <= FAIXA * 0.6 ? 1 : (FAIXA - dist[i]) / (FAIXA * 0.4); // final da faixa se mistura ao esticado
+        for (let c = 0; c < 3; c++) atual[i * 4 + c] = d.rgba[i * 4 + c] * w + atual[i * 4 + c] * (1 - w);
+        atual[i * 4 + 3] = 255;
+      }
+    }
+  } catch (er) {
+    $('#btPreencherIA').disabled = false; barra.hidden = true;
+    aviso('Não consegui preencher: ' + er.message); console.error(er); return;
+  }
+  $('#btPreencherIA').disabled = false; barra.hidden = true;
+  const d = { ms };
+  {
+    if (E.foto !== fotoAtual) return;
+    // resultado 512 → tamanho real; foto original por cima, com emenda suave
+    const r = Motor.novoCanvas(LADO, LADO); r.getContext('2d').putImageData(new ImageData(atual, LADO, LADO), 0, 0);
+    const fim = Motor.novoCanvas(A.W, A.H), fc = fim.getContext('2d');
+    fc.imageSmoothingQuality = 'high'; fc.drawImage(r, 0, 0, A.W, A.H);
+    const orig = Motor.novoCanvas(A.W, A.H), oc = orig.getContext('2d');
+    oc.drawImage(A.c, 0, 0);
+    // encolhe a borda da foto original e suaviza, para misturar com o preenchido
+    const enc = Math.max(2, A.W * 0.006);
+    const so = Motor.novoCanvas(A.W, A.H), sc = so.getContext('2d');
+    sc.drawImage(A.c, 0, 0); sc.globalCompositeOperation = 'destination-in';
+    for (let a = 0; a < 8; a++) sc.drawImage(A.c, Math.cos(a / 4 * Math.PI) * enc, Math.sin(a / 4 * Math.PI) * enc);
+    const suave = Motor.novoCanvas(A.W, A.H), svc = suave.getContext('2d');
+    svc.filter = `blur(${enc}px)`; svc.drawImage(so, 0, 0); svc.filter = 'none';
+    oc.globalCompositeOperation = 'destination-in'; oc.drawImage(suave, 0, 0);
+    fc.drawImage(orig, 0, 0);
+    // vira a nova "foto" (dá para recortar, mover e voltar atrás)
+    E.antesIA = { foto: E.foto, blob: E.fotoBlob, tf: tfAtual, alfa: E.alfa };
+    const blob = await new Promise(ok => fim.toBlob(ok, 'image/jpeg', 0.93));
+    E.foto = await Motor.carregarImagem(blob); E.fotoBlob = blob; E.alfa = null;
+    $('#opcRecorte').hidden = true; $('#btRecortar').hidden = false;
+    E.arte = E.foto;
+    E.tf = { x: A.R.x + A.R.w / 2, y: A.R.y + A.R.h / 2, s: 1 / A.q, rot: 0, flip: false };
+    E.s0 = Motor.escalaCobrir(E.L, E.foto, 0);
+    $('#btDesfazerIA').hidden = false;
+    sincronizarControles(); desenharEditor();
+    aviso(`Preenchido em ${(d.ms / 1000).toFixed(1)} s`);
+  }
+};
+$('#btDesfazerIA').onclick = () => {
+  const a = E.antesIA; if (!a) return;
+  E.foto = a.foto; E.fotoBlob = a.blob; E.tf = a.tf; E.alfa = a.alfa; E.antesIA = null;
+  $('#opcRecorte').hidden = !E.alfa; $('#btRecortar').hidden = !!E.alfa;
+  gerarArte(); E.s0 = Motor.escalaCobrir(E.L, E.foto, 0);
+  $('#btDesfazerIA').hidden = true; sincronizarControles(); desenharEditor();
+};
+
 $('#btTirarFoto').onclick = () => { E.arte = E.foto = E.alfa = null; E.tf = null; E.pincel = null; marcarPincel(); $('#ajustes').hidden = true; desenharEditor(); };
 
 // ---------------- remover fundo ----------------
@@ -345,7 +484,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280042', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280057', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
