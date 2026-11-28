@@ -256,7 +256,7 @@ $('#btSalvar').onclick = async () => {
   if (!(m.base instanceof Blob)) return aviso('Foto inválida');
   m.criado = m.criado || Date.now();
   // congela o recorte de câmera aprovado (melhorias futuras da detecção não mexem neste modelo)
-  m.camFixa = C.L && C.L.camAuto ? await Motor.mascaraParaBlob(C.L.camAuto, C.L.W, C.L.H) : null;
+  m.camFixa = C.L && (C.L.camAuto || (C.L.camBlocos || []).length) ? await Motor.mascaraParaBlob(Motor.mascaraCongelada(C.L), C.L.W, C.L.H) : null;
   await DB.salvar(m); cacheCamadas.delete(m.id);
   await carregarModelos(); fecharCadastro(); listarModelos(); aviso('Modelo salvo');
 };
@@ -429,7 +429,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281226', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281309', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -508,7 +508,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281226', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281309', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }

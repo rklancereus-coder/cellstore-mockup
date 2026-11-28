@@ -242,11 +242,12 @@ const Motor = (() => {
       }
       if (partes.length) L.camAuto = out;
       // bloco retangular só quando não deu para ver o furo (bloco da mesma cor da capinha)
-      L.camBlocos = modelo.camBloco !== true ? [] : grupos.filter(g => g.length >= 2 && !g.furo).map(g => {
-        const x0 = Math.min(...g.map(p => p.x0)) - marg, y0 = Math.min(...g.map(p => p.y0)) - marg;
-        const x1 = Math.max(...g.map(p => p.x1)) + marg, y1 = Math.max(...g.map(p => p.y1)) + marg;
-        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-      });
+      // "Forçar bloco único": UM bloco em volta de todas as lentes (com flash e sensores dentro), em qualquer capinha
+      if (modelo.camBloco === true && partes.length) {
+        const x0 = Math.min(...partes.map(p => p.x0)) - marg, y0 = Math.min(...partes.map(p => p.y0)) - marg;
+        const x1 = Math.max(...partes.map(p => p.x1)) + marg, y1 = Math.max(...partes.map(p => p.y1)) + marg;
+        L.camBlocos = [{ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }];
+      } else L.camBlocos = [];
     }
     // varinha mágica: furos marcados com um clique no cadastro
     for (const p of modelo.camPontos || []) {
@@ -652,6 +653,17 @@ const Motor = (() => {
   }
 
   // máscara de câmera <-> PNG (para guardar o recorte aprovado no modelo)
+  // tudo o que é câmera (detectado + bloco forçado) numa máscara só, para congelar ao salvar
+  function mascaraCongelada(L) {
+    const { W, H } = L, c = novoCanvas(W, H), x = c.getContext('2d'), id = x.createImageData(W, H);
+    if (L.camAuto) for (let i = 0; i < W * H; i++) id.data[i * 4 + 3] = L.camAuto[i] ? 255 : 0;
+    x.putImageData(id, 0, 0);
+    x.fillStyle = '#000';
+    for (const b of L.camBlocos || []) { x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, Math.min(b.w, b.h) * 0.28); x.fill(); }
+    const d = x.getImageData(0, 0, W, H).data, mk = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) mk[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+    return mk;
+  }
   function mascaraParaBlob(mk, W, H) {
     const c = novoCanvas(W, H), x = c.getContext('2d'), id = x.createImageData(W, H);
     for (let i = 0; i < W * H; i++) id.data[i * 4 + 3] = mk[i] ? 255 : 0;
@@ -666,5 +678,5 @@ const Motor = (() => {
     return mk;
   }
 
-  return { mascaraParaBlob, medirTexto, acertaTexto, temConteudo, preparar, recalcularMascara, detectarCams, recalcularLuz, compor, escalaCobrir, dpiEfetivo, impressao, pngComDpi, carregarImagem, caminhoCams, novoCanvas, DPI };
+  return { mascaraCongelada, mascaraParaBlob, medirTexto, acertaTexto, temConteudo, preparar, recalcularMascara, detectarCams, recalcularLuz, compor, escalaCobrir, dpiEfetivo, impressao, pngComDpi, carregarImagem, caminhoCams, novoCanvas, DPI };
 })();
