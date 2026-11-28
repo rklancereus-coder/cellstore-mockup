@@ -234,6 +234,7 @@
       desaprovar: { previa_aprovada_em: null, previa_aprovada_por: null },
     }[etapa];
     if (!sb || !usuario) return aviso('Entre com o acesso da fábrica');
+    acoesMinhas.set(id, Date.now());
     const { error } = await sb.from('pedidos').update(d).eq('id', id);
     if (error) { console.error(error); aviso('Não consegui atualizar o pedido: ' + error.message); return false; }
     await carregarFila();
@@ -257,11 +258,11 @@
     const todos = data || [];
     // pedido novo = entrou na lista "a fazer" (A montar ou Falta foto) e ainda não tinha sido visto
     const aFazer = todos.filter(p => !p.previa_enviada_em && !p.previa_aprovada_em);
-    const chegaram = aFazer.filter(p => vistos.size && !vistos.has(p.id) && FILTROS[filtro][1](p));
+    const chegaram = aFazer.filter(p => vistos.size && !vistos.has(p.id));
     todos.forEach(p => vistos.add(p.id));
     fila = todos;
     desenharFila(new Set(chegaram.map(p => p.id)));
-    if (avisarNovos && chegaram.length) avisar(chegaram);
+    verificarAvisos(todos); // sino: pedido novo, voltou para A montar, sem resposta, entrega chegando
   }
 
   function cartaoFila(p, col, destacar) {
@@ -291,7 +292,7 @@
     const lista = fila.filter(FILTROS[filtro][1]);
     const aFazer = lista.filter(p => !p.previa_enviada_em && !p.previa_aprovada_em).length;
     const b = $('#badgeFila'); b.hidden = !aFazer; b.textContent = aFazer;
-    document.title = (aFazer ? `(${aFazer}) ` : '') + 'Estúdio de Mockup';
+    document.title = (aFazer ? `(${aFazer}) ` : '') + 'Estúdio CS Case';
     $('#filtroFila').innerHTML = Object.entries(FILTROS).map(([k, [n]]) => `<button class="chip ${k === filtro ? 'sel' : ''}" data-f="${k}">${n}</button>`).join('');
     $('#filtroFila').querySelectorAll('[data-f]').forEach(x => x.onclick = () => { filtro = x.dataset.f; localStorageSet('filtroFila', filtro); desenharFila(); });
     $('#notaFila').textContent = !usuario ? 'Entre com o acesso da fábrica (botão Entrar, na tela Criar mockup) para ver os pedidos.'
@@ -328,6 +329,67 @@
     window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
   }
 
+  // ---------- central de avisos (sino) ----------
+  // Compara o quadro com a última foto guardada neste computador e gera avisos. Os avisos ficam só aqui (localStorage).
+  const ICONE = { novo: '🆕', urgente: '🚨', voltou: '↩️', semResposta: '⏰', entrega: '📦' };
+  const lerJSON = (k, padrao) => { try { return JSON.parse(localStorageGet(k)) ?? padrao; } catch { return padrao; } };
+  let avisos = lerJSON('avisos', []);
+  const acoesMinhas = new Map(); // pedidos que EU acabei de mexer (não vira aviso de "voltou")
+  const salvarAvisos = () => { avisos = avisos.slice(0, 120); localStorageSet('avisos', JSON.stringify(avisos)); desenharAvisos(); };
+
+  function novoAviso(chave, tipo, pedido, texto) {
+    if (avisos.some(a => a.chave === chave)) return false;
+    avisos.unshift({ chave, tipo, pedido, texto, quando: Date.now(), lido: false });
+    return true;
+  }
+
+  function verificarAvisos(todos) {
+    const antes = lerJSON('fotoQuadro', null); // { id: [enviada, aprovada] }
+    const agora = {}, barulho = [];
+    const amanha = new Date(Date.now() + 864e5).toLocaleDateString('sv-SE'), hoje = new Date().toLocaleDateString('sv-SE');
+    for (const p of todos) {
+      agora[p.id] = [p.previa_enviada_em ? 1 : 0, p.previa_aprovada_em ? 1 : 0];
+      const desc = `#${p.id} · ${p.cliente || 'sem nome'} · ${p.celular || '—'} · ${p.loja ? p.loja.nome : ''}`;
+      if (antes) {
+        const a = antes[p.id];
+        if (!a && !p.previa_enviada_em && !p.previa_aprovada_em) {
+          const tipo = p.urgente ? 'urgente' : 'novo';
+          if (novoAviso(`novo-${p.id}`, tipo, p.id, `${p.urgente ? 'Pedido URGENTE' : 'Pedido novo'} ${desc}`)) barulho.push(p);
+        } else if (a && (a[0] || a[1]) && !p.previa_enviada_em && !p.previa_aprovada_em
+                   && !(acoesMinhas.get(p.id) > Date.now() - 120000)) {
+          if (novoAviso(`voltou-${p.id}-${Date.now()}`, 'voltou', p.id, `A loja mudou o pedido ${desc}: voltou para “A montar”`)) barulho.push(p);
+        }
+      }
+      // lembretes (sem som): cliente sem resposta há mais de 24 h; entrega hoje/amanhã sem aprovação
+      if (p.previa_enviada_em && !p.previa_aprovada_em && Date.now() - new Date(p.previa_enviada_em) > 864e5)
+        novoAviso(`sem-${p.id}-${p.previa_enviada_em}`, 'semResposta', p.id, `Cliente sem resposta há mais de 24 h ${desc}`);
+      if (!p.previa_aprovada_em && (p.entrega === amanha || p.entrega === hoje))
+        novoAviso(`ent-${p.id}-${p.entrega}`, 'entrega', p.id, `Entrega ${p.entrega === hoje ? 'HOJE' : 'amanhã'} e a prévia ainda não foi aprovada ${desc}`);
+    }
+    localStorageSet('fotoQuadro', JSON.stringify(agora));
+    salvarAvisos();
+    if (barulho.length) avisar(barulho);
+  }
+
+  function desenharAvisos() {
+    const nao = avisos.filter(a => !a.lido).length, b = $('#badgeSino');
+    b.hidden = !nao; b.textContent = nao > 99 ? '99+' : nao;
+    const box = $('#listaAvisos');
+    if (!avisos.length) { box.innerHTML = '<p class="sem-avisos">Nenhum aviso por enquanto</p>'; return; }
+    box.innerHTML = avisos.slice(0, 60).map((a, i) => `<div class="aviso-item ${a.lido ? '' : 'nao-lido'}" data-i="${i}">
+      <span class="ic">${ICONE[a.tipo] || '🔔'}</span><div><div class="tx">${esc(a.texto)}</div><div class="qd">${tempo(new Date(a.quando).toISOString())}</div></div></div>`).join('');
+    box.querySelectorAll('.aviso-item').forEach(el => el.onclick = () => {
+      const a = avisos[+el.dataset.i]; a.lido = true; salvarAvisos();
+      $('#painelAvisos').hidden = true;
+      irPara('editor'); $('#inPedido').value = a.pedido; buscar(a.pedido);
+    });
+  }
+  $('#btSino').onclick = e => { e.stopPropagation(); const p = $('#painelAvisos'); p.hidden = !p.hidden; if (!p.hidden) desenharAvisos(); };
+  $('#btLerTodos').onclick = e => { e.stopPropagation(); avisos.forEach(a => a.lido = true); salvarAvisos(); };
+  $('#painelAvisos').onclick = e => e.stopPropagation();
+  document.addEventListener('click', () => { $('#painelAvisos').hidden = true; });
+  desenharAvisos();
+
   // aviso de pedido novo: som + notificação do Windows (se ativada) + destaque na lista
   function bip() {
     try {
@@ -341,7 +403,7 @@
   }
   function avisar(novos) {
     bip();
-    const txt = novos.length === 1 ? `Pedido #${novos[0].id} · ${novos[0].cliente || ''} · ${novos[0].celular || ''}` : `${novos.length} pedidos novos esperando prévia`;
+    const txt = novos.length === 1 ? `Pedido #${novos[0].id} · ${novos[0].cliente || ''} · ${novos[0].celular || ''}` : `${novos.length} avisos novos no quadro de artes`;
     aviso('🔔 ' + txt);
     if ('Notification' in window && Notification.permission === 'granted') {
       const n = new Notification('Pedido novo para mockup', { body: txt, icon: 'icone-192.png', tag: 'fila-mockup' });
@@ -376,6 +438,6 @@
     for (let i = 0; i < 30 && !modelos.length; i++) await new Promise(r => setTimeout(r, 100)); // espera os modelos carregarem
     $('#inPedido').value = q; buscar(q);
   });
-  window.EstudioPedido = { carregarPedido, mostrarFila: () => { atualizarBotaoAvisos(); carregarFila(); }, _teste: { get fila() { return fila; }, set fila(v) { fila = v; }, set usuario(v) { usuario = v; }, desenharFila, avisar } };
+  window.EstudioPedido = { carregarPedido, mostrarFila: () => { atualizarBotaoAvisos(); carregarFila(); }, _teste: { verificarAvisos, get avisos() { return avisos; }, get fila() { return fila; }, set fila(v) { fila = v; }, set usuario(v) { usuario = v; }, desenharFila, avisar } };
   if (sb) sb.auth.onAuthStateChange(() => atualizarConta());
 })();

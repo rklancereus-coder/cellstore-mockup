@@ -1,6 +1,6 @@
 {
-  "name": "Estúdio de Mockup Cell Store",
-  "short_name": "Mockup",
+  "name": "Estúdio CS Case",
+  "short_name": "CS Case",
   "description": "Mockup de capinhas personalizadas com a foto do cliente e arquivo de impressão (uso interno da fábrica).",
   "lang": "pt-BR",
   "start_url": "./",

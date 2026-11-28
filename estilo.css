@@ -176,3 +176,20 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .coluna .item-fila.urgente{border-left-color:var(--ruim)}
 .col-montar h3{color:var(--mag)} .col-foto h3{color:#b86e00} .col-aguardando h3{color:#2a5fcf} .col-aprovados h3{color:#178a45}
 @media (max-width:900px){#tela-fila .fila{grid-template-columns:repeat(4,260px)}}
+/* sino de avisos */
+.topo{position:relative}
+.sino-area{position:relative;margin-left:auto}
+.topo nav{margin-left:0}
+.sino{position:relative;border:1px solid #3a2f55;background:none;color:#fff;border-radius:999px;width:40px;height:36px;cursor:pointer;font-size:17px}
+.sino:hover{border-color:var(--mag)}
+.sino .badge{position:absolute;top:-6px;right:-8px;background:var(--mag);color:#fff;margin:0}
+.painel-avisos{position:absolute;right:0;top:46px;width:min(380px,92vw);max-height:70vh;overflow:auto;background:#fff;color:var(--fg);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.3);z-index:30;padding:10px}
+.cab-avisos{display:flex;justify-content:space-between;align-items:center;padding:2px 4px 8px;border-bottom:1px solid var(--linha)}
+.aviso-item{display:flex;gap:10px;padding:10px 6px;border-bottom:1px solid #f1edf7;cursor:pointer;border-radius:8px}
+.aviso-item:hover{background:#f8f6fc}
+.aviso-item .ic{font-size:18px;line-height:1.2}
+.aviso-item .tx{font-size:13px;line-height:1.4}
+.aviso-item .qd{font-size:11px;color:var(--fg2)}
+.aviso-item.nao-lido .tx{font-weight:700}
+.aviso-item.nao-lido{background:#fdf2f8}
+.sem-avisos{color:var(--fg2);font-size:13px;text-align:center;padding:24px 0}
