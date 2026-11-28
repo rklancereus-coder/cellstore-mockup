@@ -2,7 +2,17 @@
 // e "Enviar ao cliente" (copia a prévia e abre a conversa no WhatsApp Web com a mensagem pronta).
 (() => {
   const cfg = window.CONFIG || {};
-  const sb = window.supabase && cfg.supabaseUrl ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
+  // Trava do login só desta aba. A trava padrão do Supabase é compartilhada por todas as abas do mesmo endereço
+  // (Portal e Estúdio ficam em rklancereus-coder.github.io): se uma aba travasse, a outra ficava em "Carregando…" para sempre.
+  const filaLogin = {};
+  async function travaDaAba(nome, _espera, fn) {
+    const antes = filaLogin[nome] || Promise.resolve();
+    let soltar; const minha = new Promise(r => (soltar = r));
+    filaLogin[nome] = antes.then(() => minha);
+    await antes;
+    try { return await fn(); } finally { soltar(); }
+  }
+  const sb = window.supabase && cfg.supabaseUrl ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, lock: travaDaAba } }) : null;
   const URL_ESTAMPAS = (cfg.urlPortal || '') + 'estampas/';
   // mensagem neutra: serve para capinha com foto, só nome ou estampa
   const MSG_PADRAO = 'Oi, {nome}! Aqui é da Cell Store 😊 Segue a prévia da sua capinha personalizada 👇\n\nPor favor, confira com atenção se está tudo do jeitinho que você pediu. Estando tudo certo, é só responder *OK* que a gente coloca em produção. Se quiser mudar alguma coisa, é só avisar! (Pedido #{pedido})';
@@ -439,5 +449,6 @@
     $('#inPedido').value = q; buscar(q);
   });
   window.EstudioPedido = { carregarPedido, mostrarFila: () => { atualizarBotaoAvisos(); carregarFila(); }, _teste: { verificarAvisos, get avisos() { return avisos; }, get fila() { return fila; }, set fila(v) { fila = v; }, set usuario(v) { usuario = v; }, desenharFila, avisar } };
-  if (sb) sb.auth.onAuthStateChange(() => atualizarConta());
+  // nunca chamar o login de dentro deste aviso (trava a biblioteca): roda logo depois, fora dele
+  if (sb) sb.auth.onAuthStateChange(() => setTimeout(atualizarConta, 0));
 })();
