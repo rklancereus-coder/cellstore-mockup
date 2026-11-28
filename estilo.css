@@ -158,3 +158,7 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
   .painel{border-left:0;border-top:1px solid var(--linha)}
   .tela{overflow:auto}
 }
+.cartao-pedido .fone{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:12px;font-weight:700;color:var(--fg2)}
+.cartao-pedido .fone input{font-weight:600;color:var(--fg)}
+.cartao-pedido .usar{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.cartao-pedido .usar .btn{justify-content:flex-start;text-align:left;white-space:normal}

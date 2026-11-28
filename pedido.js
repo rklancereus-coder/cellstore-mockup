@@ -4,7 +4,9 @@
   const cfg = window.CONFIG || {};
   const sb = window.supabase && cfg.supabaseUrl ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
   const URL_ESTAMPAS = (cfg.urlPortal || '') + 'estampas/';
-  const MSG_PADRAO = 'Oi, {nome}! Aqui é da Cell Store 😊 Sua capinha personalizada para *{celular}* ficou assim 👇\n\nConfere a foto, o nome e a posição e responde *OK* para a gente produzir. Se quiser mudar algo, é só falar! (Pedido #{pedido})';
+  // mensagem neutra: serve para capinha com foto, só nome ou estampa
+  const MSG_PADRAO = 'Oi, {nome}! Aqui é da Cell Store 😊 Segue a prévia da sua capinha personalizada 👇\n\nPor favor, confira com atenção se está tudo do jeitinho que você pediu. Estando tudo certo, é só responder *OK* que a gente coloca em produção. Se quiser mudar alguma coisa, é só avisar! (Pedido #{pedido})';
+  const MSG_ANTIGA = 'Oi, {nome}! Aqui é da Cell Store 😊 Sua capinha personalizada para *{celular}* ficou assim 👇\n\nConfere a foto, o nome e a posição e responde *OK* para a gente produzir. Se quiser mudar algo, é só falar! (Pedido #{pedido})';
   let usuario = null, depoisDoLogin = null;
 
   // ---------- conta ----------
@@ -48,7 +50,55 @@
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const primeiroNome = s => { const n = (s || '').trim().split(/\s+/)[0] || ''; return n ? n[0].toUpperCase() + n.slice(1).toLowerCase() : ''; };
 
-  $('#formPedido').onsubmit = e => { e.preventDefault(); buscar($('#inPedido').value); };
+  // um campo só: nº do pedido (até 7 dígitos) ou WhatsApp do cliente (8 dígitos ou mais)
+  $('#formPedido').onsubmit = e => {
+    e.preventDefault();
+    const d = $('#inPedido').value.replace(/\D/g, '');
+    if (!d) return aviso('Digite o nº do pedido ou o WhatsApp do cliente');
+    d.length >= 8 ? buscarFone(d) : buscar(d);
+  };
+  // mesma regra do Portal (chave_fone): DDD + 8 últimos dígitos, com ou sem o 9 e o 55
+  const chaveFone = t => { let x = String(t || '').replace(/\D/g, ''); if (x.length >= 12 && x.startsWith('55')) x = x.slice(2); return x.length >= 10 ? x.slice(0, 2) + x.slice(-8) : x; };
+  let cacheFones = null;
+  async function buscarFone(d) {
+    if (!sb || !usuario) { contatoAvulso(d, [], true); return; }
+    const bt = $('#btBuscar'); bt.disabled = true; bt.textContent = '…';
+    try {
+      if (!cacheFones || Date.now() - cacheFones.t > 60000) {
+        const desde = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10), lista = [];
+        for (let de = 0; ; de += 1000) {
+          const { data, error } = await sb.from('pedidos').select('id,whats,cliente,celular,pers,codigo,texto_nome,status,data_pedido')
+            .gte('data_pedido', desde).order('id', { ascending: false }).range(de, de + 999);
+          if (error) throw error;
+          lista.push(...data); if (data.length < 1000) break;
+        }
+        cacheFones = { t: Date.now(), lista };
+      }
+      const k = chaveFone(d);
+      contatoAvulso(d, cacheFones.lista.filter(p => p.whats && chaveFone(p.whats) === k));
+    } catch (er) { console.error(er); contatoAvulso(d, [], true); }
+    finally { bt.disabled = false; bt.textContent = 'Buscar'; }
+  }
+  // contato sem pedido escolhido: mostra os pedidos achados para aquele telefone (se houver)
+  function contatoAvulso(d, achados, semBusca) {
+    E.pedido = { id: null, whats: d, cliente: achados[0] ? achados[0].cliente : '', celular: '' };
+    E.tipoPedido = null;
+    const st = { recebido: 'recebido', producao: 'em produção', pronto: 'pronto', enviado: 'enviado', na_loja: 'na loja', entregue: 'entregue', cancelado: 'cancelado' };
+    const lista = achados.slice(0, 6).map(p => `<button class="btn mini-btn usar-pedido" data-id="${p.id}">#${p.id} · ${esc(p.celular || '—')} · ${p.pers === 'foto' ? 'foto' : esc(p.texto_nome || p.codigo || '')} · ${st[p.status] || p.status} · ${new Date(p.data_pedido + 'T12:00').toLocaleDateString('pt-BR')}</button>`).join('');
+    cartao(achados.length
+      ? `<b>${achados.length === 1 ? '1 pedido' : achados.length + ' pedidos'}</b> desse número${achados[0].cliente ? ' (' + esc(achados[0].cliente) + ')' : ''}: escolha um ou envie sem pedido.<div class="usar">${lista}</div>`
+      : semBusca ? `<b>Sem procurar pedidos</b> (entre com o acesso da fábrica para ver os pedidos deste número). Dá para montar e enviar direto.`
+      : `<b>Nenhum pedido</b> com esse número nos últimos 120 dias. Monte o mockup e envie direto para ele.`);
+    $('#cartaoPedido').querySelectorAll('.usar-pedido').forEach(b => b.onclick = () => { $('#inPedido').value = b.dataset.id; buscar(b.dataset.id); });
+    if (achados[0] && achados[0].cliente) $('#inNome').value = achados[0].cliente;
+    mostrarEnvio();
+  }
+  // cartão do contato: texto + WhatsApp editável (é para esse número que a prévia vai)
+  function cartao(html) {
+    const c = $('#cartaoPedido'); c.hidden = false;
+    c.innerHTML = html + `<label class="fone">WhatsApp do cliente<input id="inFone" inputmode="tel" value="${esc(E.pedido ? E.pedido.whats : '')}" placeholder="(51) 99999-0000"></label>`;
+    $('#inFone').oninput = e => { if (E.pedido) E.pedido.whats = e.target.value; mostrarEnvio(); };
+  }
   async function buscar(valor) {
     const id = parseInt(String(valor).replace(/\D/g, ''), 10);
     if (!id) return aviso('Digite o número do pedido');
@@ -101,21 +151,20 @@
     E.tipoPedido = p.pers === 'foto' ? 'Com foto' : p.pers === 'nome' ? `${p.codigo || 'Nome'} · “${p.texto_nome || ''}”` : `Estampa ${p.codigo || ''}`;
     const nomeBonito = (p.cliente || '').trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (a, b, c) => b + c.toUpperCase()).replace(/\b(Da|De|Do|Das|Dos|E)\b/g, s => s.toLowerCase());
     $('#inNome').value = `${nomeBonito || 'Cliente'} · #${p.id}`;
-    $('#cartaoPedido').hidden = false;
-    $('#cartaoPedido').innerHTML = `<b>#${p.id}</b> · ${esc(p.cliente || 'sem nome')}${p.whats ? ' · ' + esc(p.whats) : ''}<br>
+    cartao(`<b>#${p.id}</b> · ${esc(p.cliente || 'sem nome')}${p.whats ? ' · ' + esc(p.whats) : ''}<br>
       ${esc(p.celular || '—')} · ${esc(E.tipoPedido)} · ${esc(p.loja ? p.loja.nome : '')}
       ${p.previa_enviada_em ? `<span class="alerta" style="color:#1f9d55">✓ Prévia já enviada ${tempo(p.previa_enviada_em)}${p.previa_por ? ' por ' + esc(p.previa_por) : ''}</span>` : ''}
-      ${alertas.map(a => `<span class="alerta">⚠ ${a}</span>`).join('')}`;
+      ${alertas.map(a => `<span class="alerta">⚠ ${a}</span>`).join('')}`);
     mostrarEnvio(); desenharEditor();
     aviso(`Pedido #${p.id} carregado`);
   }
 
   // ---------- enviar ao cliente ----------
   function mostrarEnvio() {
-    const ok = !!(E.pedido && E.pedido.whats);
+    const ok = !!E.pedido;
     $('#btEnviarCliente').hidden = !ok; $('#opcMensagem').hidden = !ok;
   }
-  $('#txMensagem').value = localStorageGet('mensagemCliente') || MSG_PADRAO;
+  { const salva = localStorageGet('mensagemCliente'); $('#txMensagem').value = !salva || salva === MSG_ANTIGA ? MSG_PADRAO : salva; }
   $('#txMensagem').oninput = e => localStorageSet('mensagemCliente', e.target.value);
   $('#btMsgPadrao').onclick = () => { $('#txMensagem').value = MSG_PADRAO; localStorageSet('mensagemCliente', MSG_PADRAO); };
 
@@ -128,12 +177,15 @@
 
   $('#btEnviarCliente').onclick = async () => {
     const p = E.pedido; if (!p || !E.L) return;
-    const fone = telefone(p.whats);
-    if (!fone) return aviso('O WhatsApp deste pedido parece incompleto: confira no Portal');
-    const msg = $('#txMensagem').value
-      .replaceAll('{nome}', primeiroNome(p.cliente) || 'tudo bem')
-      .replaceAll('{celular}', E.L.modelo.nome.replace(/\s*\(.*\)$/, ''))
-      .replaceAll('{pedido}', p.id);
+    const fone = telefone($('#inFone') ? $('#inFone').value : p.whats);
+    if (!fone) { aviso('Confira o WhatsApp do cliente (com DDD)'); if ($('#inFone')) $('#inFone').focus(); return; }
+    // campos vazios somem da mensagem sem deixar buraco ("Oi, !" vira "Oi!")
+    const nome = primeiroNome(($('#inNome').value || p.cliente || '').replace(/\s*·\s*#\d+$/, ''));
+    let msg = $('#txMensagem').value;
+    msg = nome ? msg.replaceAll('{nome}', nome) : msg.replace(/,?\s*\{nome\}/g, '');
+    msg = p.id ? msg.replaceAll('{pedido}', p.id) : msg.replace(/\s*\(?Pedido #\{pedido\}\)?/g, '').replaceAll('{pedido}', '');
+    const cel = p.celular ? E.L.modelo.nome.replace(/\s*\(.*\)$/, '') : '';
+    msg = cel ? msg.replaceAll('{celular}', cel) : msg.replace(/\s*(para|do)?\s*\*?\{celular\}\*?/g, '');
     const bt = $('#btEnviarCliente'); bt.disabled = true;
     try {
       // a cópia começa já no clique (o navegador exige), com a imagem sendo gerada em seguida
@@ -141,7 +193,7 @@
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
       aviso('Prévia copiada: na conversa, aperte Ctrl+V e envie');
-      marcarEnviado(p.id);
+      if (p.id) marcarEnviado(p.id);
     } catch (er) {
       console.error(er);
       // sem permissão de copiar: baixa a prévia e abre a conversa mesmo assim
@@ -151,7 +203,7 @@
       } catch { }
       window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
       aviso('Não consegui copiar: a prévia foi baixada, arraste para a conversa');
-      marcarEnviado(p.id);
+      if (p.id) marcarEnviado(p.id);
     }
     bt.disabled = false;
   };
