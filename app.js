@@ -104,7 +104,7 @@ $('#btCancelar').onclick = fecharCadastro;
 function abrirCadastro(m) {
   C.m = m ? structuredClone({ ...m, base: null }) : { id: 'm' + Date.now(), nome: '', w: '', h: '', limiar: 40, cams: [], raio: 22, sombra: 0.85, brilho: 0.7 };
   C.m.base = m ? m.base : null; C.L = null;
-  $('.lista-modelos').hidden = true; $('#cadastro').hidden = false;
+  $('#tela-modelos .lista-modelos').hidden = true; $('#cadastro').hidden = false;
   $('#cadNome').value = C.m.nome; $('#cadW').value = C.m.w; $('#cadH').value = C.m.h;
   C.m.camAuto = C.m.camAuto !== false; C.m.camLimiar = C.m.camLimiar ?? 0.6; C.m.camFolga = C.m.camFolga ?? 6; C.m.limpar = C.m.limpar ?? 70;
   for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100], ['#cadCamLimiar', 'camLimiar', 100], ['#cadCamFolga', 'camFolga', 1], ['#cadLimpar', 'limpar', 1]])
@@ -113,7 +113,7 @@ function abrirCadastro(m) {
   atualizarRotulosCad(); listarCams(); infoCams();
   if (C.m.base) prepararCad(); else desenharCad();
 }
-function fecharCadastro() { $('#cadastro').hidden = true; $('.lista-modelos').hidden = false; C.L = null; }
+function fecharCadastro() { $('#cadastro').hidden = true; $('#tela-modelos .lista-modelos').hidden = false; C.L = null; }
 
 $('#inBase').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { C.m.base = f; C.m.camFixa = null; prepararCad(); } };
 async function prepararCad() {
@@ -225,14 +225,78 @@ function desenharCad() {
   C.m.cams.forEach((c, i) => x.fillText(i + 1, c.x * C.L.W + 6, c.y * C.L.H - 8));
   if (C.arrasto) { const r = C.arrasto; x.strokeStyle = '#d81b7a'; x.lineWidth = 3; x.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); }
   x.restore();
+  if (!C.vista || C.vista.L !== C.L) C.vista = { L: C.L, z: 1, cx: C.L.W / 2, cy: C.L.H / 2 };
+  enquadrar(cv, $('#palcoCad'), C.L, C.vista);
+  $('#zoomCad').hidden = false; $('#vZoomCad').textContent = Math.round(C.vista.z * 100) + '%';
 }
+// ---- zoom do cadastro ----
+function zoomCad(fator, sx, sy) { // sx, sy: ponto da tela (px dentro do palco) que fica parado
+  const v = C.vista, pal = $('#palcoCad'); if (!v) return;
+  const pw = pal.clientWidth, ph = pal.clientHeight, s0 = Math.min(pw / C.L.W, ph / C.L.H) * 0.96;
+  sx ??= pw / 2; sy ??= ph / 2;
+  const bx = v.cx + (sx - pw / 2) / (s0 * v.z), by = v.cy + (sy - ph / 2) / (s0 * v.z);
+  v.z = Math.min(12, Math.max(1, v.z * fator));
+  v.cx = bx - (sx - pw / 2) / (s0 * v.z); v.cy = by - (sy - ph / 2) / (s0 * v.z);
+  desenharCad();
+}
+function verInteiroCad() { if (!C.L) return; C.vista = { L: C.L, z: 1, cx: C.L.W / 2, cy: C.L.H / 2 }; desenharCad(); }
+function verCameraCad() {
+  if (!C.L || !C.L.camMasc) return;
+  const { W, H } = C.L, d = C.L.camMasc.getContext('2d').getImageData(0, 0, W, H).data;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) { // sem câmera marcada: aproxima no topo da capinha, onde ficam as câmeras
+    const k = C.L.caixa; x0 = k.x; y0 = k.y; x1 = k.x + k.w * 0.6; y1 = k.y + k.h * 0.3;
+  }
+  const pal = $('#palcoCad'), pw = pal.clientWidth, ph = pal.clientHeight, s0 = Math.min(pw / W, ph / H) * 0.96;
+  const bw = (x1 - x0) * 1.5 + 40, bh = (y1 - y0) * 1.5 + 40;
+  C.vista = { L: C.L, z: Math.min(12, Math.max(1, Math.min(pw / bw, ph / bh) / s0)), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+  desenharCad();
+}
+
+// Enquadramento: o canvas fica na resolução da foto; muda só a posição/escala na tela.
+// Editor: a capinha sempre ocupa a mesma altura (tamanho padrão entre modelos).
+// Cadastro: vista com zoom (C.vista) — roda do mouse, arrastar com o botão direito ou espaço.
+function enquadrar(cvEl, palcoEl, L, vista) {
+  if (!L || cvEl.hidden) return;
+  const pw = palcoEl.clientWidth, ph = palcoEl.clientHeight;
+  if (!pw || !ph) return;
+  let s, cx, cy;
+  if (vista) { s = Math.min(pw / L.W, ph / L.H) * 0.96 * vista.z; cx = vista.cx; cy = vista.cy; }
+  else { s = Math.min(ph * 0.86 / L.caixa.h, pw * 0.86 / L.caixa.w); cx = L.caixa.cx; cy = L.caixa.cy; }
+  cvEl.classList.add('enq');
+  Object.assign(cvEl.style, { width: L.W * s + 'px', height: L.H * s + 'px', left: pw / 2 - cx * s + 'px', top: ph / 2 - cy * s + 'px' });
+}
+addEventListener('resize', () => { if (E.L) enquadrar($('#cv'), $('#palco'), E.L); if (C.L) enquadrar($('#cvCad'), $('#palcoCad'), C.L, C.vista); });
 
 function pontoCanvas(cv, e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
 {
   const cv = $('#cvCad');
-  cv.addEventListener('pointerdown', e => { if (!C.L) return; const p = pontoCanvas(cv, e); C.arrasto = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; try { cv.setPointerCapture(e.pointerId); } catch { } });
-  cv.addEventListener('pointermove', e => { if (!C.arrasto) return; const p = pontoCanvas(cv, e); C.arrasto.x1 = p.x; C.arrasto.y1 = p.y; desenharCad(); });
+  let mover = null, espaco = false;
+  addEventListener('keydown', e => { if (e.code === 'Space' && !$('#cadastro').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { espaco = true; cv.style.cursor = 'grab'; e.preventDefault(); } });
+  addEventListener('keyup', e => { if (e.code === 'Space') { espaco = false; cv.style.cursor = ''; } });
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('wheel', e => {
+    if (!C.L) return; e.preventDefault();
+    const r = $('#palcoCad').getBoundingClientRect();
+    zoomCad(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  cv.addEventListener('pointerdown', e => {
+    if (!C.L) return;
+    try { cv.setPointerCapture(e.pointerId); } catch { }
+    if (e.button === 2 || e.button === 1 || espaco) { mover = { x: e.clientX, y: e.clientY, cx: C.vista.cx, cy: C.vista.cy }; return; }
+    const p = pontoCanvas(cv, e); C.arrasto = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  });
+  cv.addEventListener('pointermove', e => {
+    if (mover) {
+      const s = cv.getBoundingClientRect().width / C.L.W;
+      C.vista.cx = mover.cx - (e.clientX - mover.x) / s; C.vista.cy = mover.cy - (e.clientY - mover.y) / s;
+      enquadrar(cv, $('#palcoCad'), C.L, C.vista); return;
+    }
+    if (!C.arrasto) return; const p = pontoCanvas(cv, e); C.arrasto.x1 = p.x; C.arrasto.y1 = p.y; desenharCad();
+  });
   cv.addEventListener('pointerup', () => {
+    if (mover) { mover = null; return; }
     const r = C.arrasto; C.arrasto = null; if (!r) return;
     const x = Math.min(r.x0, r.x1), y = Math.min(r.y0, r.y1), w = Math.abs(r.x1 - r.x0), h = Math.abs(r.y1 - r.y0);
     if (w > 8 && h > 8) { C.m.cams.push({ x: x / C.L.W, y: y / C.L.H, w: w / C.L.W, h: h / C.L.H }); listarCams(); luzCad(); }
@@ -322,11 +386,12 @@ function desenharEditor() {
     $('#dicaPalco').hidden = !tem;
     $('#saidas').hidden = !tem;
     // sem modelo escolhido: só a silhueta leve (nada é carregado até escolher)
-    $('#silhueta').hidden = !!E.L; cv.hidden = !E.L;
+    $('#silhueta').toggleAttribute('hidden', !!E.L); cv.hidden = !E.L; // SVG não tem .hidden: usa o atributo
     $('#vazioEditor').querySelector('p').innerHTML = E.L ? '<b>Arraste a foto do cliente aqui</b><br>ou clique em “Enviar foto”'
       : '<b>Escolha o modelo do celular</b><br>ou busque o pedido ao lado';
     if (!E.L) { $('#vazioEditor').hidden = false; return; }
     Motor.compor(E.L, cv, conteudo(), $('#ckGuias').checked && tem);
+    enquadrar(cv, $('#palco'), E.L);
     if (E.cursorPincel) {
       const x = cv.getContext('2d'), c = E.cursorPincel;
       x.save(); x.lineWidth = Math.max(2, cv.width / 500);
@@ -434,7 +499,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281542', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281552', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -513,7 +578,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281542', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281552', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -800,7 +865,11 @@ $('#btAprov').onclick = async () => {
   if (!$('#ckPrevia').checked) {
     const c = Motor.novoCanvas(E.L.W, E.L.H);
     Motor.compor(E.L, c, conteudo(false), false);
-    return baixar(await new Promise(ok => c.toBlob(ok, 'image/png')), nomeArquivo('mockup'));
+    // enquadra na capinha com margem fixa: todos os modelos saem do mesmo tamanho
+    const k = E.L.caixa, m = k.h * 0.08, alt = Math.round(k.h + 2 * m), larg = Math.round(alt * 0.62);
+    const o = Motor.novoCanvas(larg, alt), ox = o.getContext('2d');
+    ox.drawImage(c, k.cx - larg / 2, k.y - m, larg, alt, 0, 0, larg, alt);
+    return baixar(await new Promise(ok => o.toBlob(ok, 'image/png')), nomeArquivo('mockup'));
   }
   const b = $('#btAprov'); b.disabled = true;
   try {

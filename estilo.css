@@ -198,3 +198,12 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .silhueta[hidden]{display:none}
 .voltar-portal{margin-left:10px;font-size:12px;font-weight:700;color:#e9e3f5;text-decoration:none;border:1px solid #3a2f55;border-radius:999px;padding:5px 12px}
 .voltar-portal:hover{border-color:var(--mag);color:#fff}
+
+/* enquadramento e cadastro em tela cheia */
+.palco canvas.enq{position:absolute;max-width:none;max-height:none;border-radius:0}
+#tela-modelos{min-height:0}
+#tela-modelos .cadastro{flex:1;min-height:0;height:calc(100vh - 56px)}
+#palcoCad{padding:0;background:#2a2536}
+.zoom-cad{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.92);padding:6px 8px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:2;font-size:12px;font-weight:700}
+.zoom-cad span{min-width:42px;text-align:center}
+#palcoCad .dica{z-index:2}
