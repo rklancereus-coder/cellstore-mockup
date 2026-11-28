@@ -107,6 +107,8 @@ const Motor = (() => {
     base.getContext('2d').drawImage(img, 0, 0, W, H);
     const L = { W, H, base, modelo, tmpA: novoCanvas(W, H), tmpB: novoCanvas(W, H) };
     L.dados = base.getContext('2d').getImageData(0, 0, W, H);
+    // recorte de câmera aprovado e salvo no cadastro: usado como está (não muda com melhorias da detecção)
+    if (modelo.camFixa) { try { L.camFixa = await lerMascara(modelo.camFixa, W, H); } catch { L.camFixa = null; } }
     recalcularMascara(L);
     return L;
   }
@@ -138,6 +140,8 @@ const Motor = (() => {
   function detectarCams(L) {
     const { W, H, m, modelo, caixa } = L, px = L.dados.data, N = W * H;
     L.camAuto = null; L.camAutoN = 0; L.camBlocos = []; const partes = [];
+    if (L.camFixa && !L.ignorarFixa) { L.camAuto = L.camFixa; L.camAutoN = 1; L.fixa = true; recalcularLuz(L); return; }
+    L.fixa = false;
     if (modelo.camAuto !== false) {
       // tom do branco da capinha
       const hist = new Uint32Array(256); let total = 0;
@@ -208,7 +212,7 @@ const Motor = (() => {
         if (escurece || tom) difere[i] = 1;
       }
       const marg = caixa.w * 0.035, zonaM = caixa.w * 0.3, areaFlash = caixa.w * caixa.h * 0.00015;
-      for (const g of grupos) {
+      for (const g of (modelo.camFuro === false ? [] : grupos)) {
         const gx0 = Math.min(...g.map(p => p.x0)), gy0 = Math.min(...g.map(p => p.y0));
         const gx1 = Math.max(...g.map(p => p.x1)), gy1 = Math.max(...g.map(p => p.y1));
         const zx0 = Math.max(0, Math.round(gx0 - zonaM)), zy0 = Math.max(0, Math.round(gy0 - zonaM));
@@ -647,5 +651,20 @@ const Motor = (() => {
     return new Blob([out], { type: 'image/png' });
   }
 
-  return { medirTexto, acertaTexto, temConteudo, preparar, recalcularMascara, detectarCams, recalcularLuz, compor, escalaCobrir, dpiEfetivo, impressao, pngComDpi, carregarImagem, caminhoCams, novoCanvas, DPI };
+  // máscara de câmera <-> PNG (para guardar o recorte aprovado no modelo)
+  function mascaraParaBlob(mk, W, H) {
+    const c = novoCanvas(W, H), x = c.getContext('2d'), id = x.createImageData(W, H);
+    for (let i = 0; i < W * H; i++) id.data[i * 4 + 3] = mk[i] ? 255 : 0;
+    x.putImageData(id, 0, 0);
+    return new Promise(ok => c.toBlob(ok, 'image/png'));
+  }
+  async function lerMascara(blob, W, H) {
+    const img = await carregarImagem(blob), c = novoCanvas(W, H), x = c.getContext('2d');
+    x.drawImage(img, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, mk = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) mk[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+    return mk;
+  }
+
+  return { mascaraParaBlob, medirTexto, acertaTexto, temConteudo, preparar, recalcularMascara, detectarCams, recalcularLuz, compor, escalaCobrir, dpiEfetivo, impressao, pngComDpi, carregarImagem, caminhoCams, novoCanvas, DPI };
 })();
