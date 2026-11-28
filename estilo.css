@@ -162,3 +162,17 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .cartao-pedido .fone input{font-weight:600;color:var(--fg)}
 .cartao-pedido .usar{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 .cartao-pedido .usar .btn{justify-content:flex-start;text-align:left;white-space:normal}
+/* quadro de artes */
+#tela-fila .lista-modelos{max-width:none}
+#tela-fila .fila{grid-template-columns:repeat(4,minmax(230px,1fr));align-items:start;overflow-x:auto;padding-bottom:8px}
+.coluna{background:#ece8f3;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:10px;min-height:120px}
+.coluna h3{margin:2px 4px 2px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+.coluna h3 span{background:#fff;border-radius:999px;padding:1px 9px;font-size:12px}
+.coluna .vazia{padding:14px 0;font-size:13px}
+.col-montar .item-fila{border-left-color:var(--mag)}
+.col-foto .item-fila{border-left-color:#e08a00}
+.col-aguardando .item-fila{border-left-color:#3a7bff}
+.col-aprovados .item-fila{border-left-color:#1f9d55}
+.coluna .item-fila.urgente{border-left-color:var(--ruim)}
+.col-montar h3{color:var(--mag)} .col-foto h3{color:#b86e00} .col-aguardando h3{color:#2a5fcf} .col-aprovados h3{color:#178a45}
+@media (max-width:900px){#tela-fila .fila{grid-template-columns:repeat(4,260px)}}

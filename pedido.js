@@ -153,7 +153,8 @@
     $('#inNome').value = `${nomeBonito || 'Cliente'} · #${p.id}`;
     cartao(`<b>#${p.id}</b> · ${esc(p.cliente || 'sem nome')}${p.whats ? ' · ' + esc(p.whats) : ''}<br>
       ${esc(p.celular || '—')} · ${esc(E.tipoPedido)} · ${esc(p.loja ? p.loja.nome : '')}
-      ${p.previa_enviada_em ? `<span class="alerta" style="color:#1f9d55">✓ Prévia já enviada ${tempo(p.previa_enviada_em)}${p.previa_por ? ' por ' + esc(p.previa_por) : ''}</span>` : ''}
+      ${p.previa_aprovada_em ? `<span class="alerta" style="color:#1f9d55">✓ Cliente aprovou ${tempo(p.previa_aprovada_em)}${p.previa_aprovada_por ? ' (marcado por ' + esc(p.previa_aprovada_por) + ')' : ''}</span>`
+        : p.previa_enviada_em ? `<span class="alerta" style="color:#2a5fcf">✓ Prévia enviada ${tempo(p.previa_enviada_em)}${p.previa_por ? ' por ' + esc(p.previa_por) : ''}: aguardando o cliente</span>` : ''}
       ${alertas.map(a => `<span class="alerta">⚠ ${a}</span>`).join('')}`);
     mostrarEnvio(); desenharEditor();
     aviso(`Pedido #${p.id} carregado`);
@@ -208,25 +209,37 @@
     bt.disabled = false;
   };
 
-  // ---------- fila: pedidos recebidos ainda sem prévia enviada ----------
-  // Enquanto o banco não tiver o campo previa_enviada_em, a marcação fica só neste computador.
-  let temCampo = null, fila = [], vistos = new Set(), canal = null, filtro = localStorageGet('filtroFila') || 'fotoNome';
+  // ---------- quadro de artes: A montar · Falta foto · Aguardando cliente · Aprovados ----------
+  // Tudo manual: os botões gravam no pedido (previa_enviada_em / previa_aprovada_em), então todos os
+  // computadores veem o mesmo quadro. Se a loja trocar foto/nome/estampa, o banco devolve para "A montar".
+  let fila = [], vistos = new Set(), canal = null, filtro = localStorageGet('filtroFila') || 'fotoNome';
   const FILTROS = { fotoNome: ['Foto e nome', p => p.pers !== 'catalogo'], foto: ['Só foto', p => p.pers === 'foto'], todos: ['Todos', () => true] };
-  const enviadosLocal = () => { try { return new Set(JSON.parse(localStorageGet('previasEnviadas') || '[]')); } catch { return new Set(); } };
-  const jaEnviado = p => (temCampo ? !!p.previa_enviada_em : enviadosLocal().has(p.id));
+  const faltaFoto = p => p.pers === 'foto' && !p.foto_path && !p.previa_enviada_em && !p.previa_aprovada_em;
+  const COLUNAS = [
+    ['montar', 'A montar', p => !p.previa_enviada_em && !p.previa_aprovada_em && !faltaFoto(p)],
+    ['foto', 'Falta foto', faltaFoto],
+    ['aguardando', 'Aguardando cliente', p => p.previa_enviada_em && !p.previa_aprovada_em],
+    ['aprovados', 'Aprovados', p => !!p.previa_aprovada_em],
+  ];
+  const quem = () => (usuario ? usuario.email.split('@')[0] : '');
 
-  async function marcarEnviado(id, desfazer) {
-    if (temCampo !== false && sb && usuario) {
-      const { error } = await sb.from('pedidos').update(desfazer ? { previa_enviada_em: null, previa_por: null }
-        : { previa_enviada_em: new Date().toISOString(), previa_por: usuario.email.split('@')[0] }).eq('id', id);
-      if (!error) { temCampo = true; await carregarFila(); return; }
-      if (!/previa_/.test(error.message || '')) { aviso('Não consegui marcar no pedido: ' + error.message); return; }
-      temCampo = false;
-    }
-    const s = enviadosLocal(); desfazer ? s.delete(id) : s.add(id);
-    localStorageSet('previasEnviadas', JSON.stringify([...s].slice(-500)));
+  // muda a etapa do pedido no banco
+  async function mudar(id, etapa) {
+    const agora = new Date().toISOString();
+    const d = {
+      enviada: { previa_enviada_em: agora, previa_por: quem() },
+      aprovada: { previa_aprovada_em: agora, previa_aprovada_por: quem() },
+      direto: { previa_enviada_em: agora, previa_por: quem(), previa_aprovada_em: agora, previa_aprovada_por: quem() },
+      ajuste: { previa_enviada_em: null, previa_por: null, previa_aprovada_em: null, previa_aprovada_por: null },
+      desaprovar: { previa_aprovada_em: null, previa_aprovada_por: null },
+    }[etapa];
+    if (!sb || !usuario) return aviso('Entre com o acesso da fábrica');
+    const { error } = await sb.from('pedidos').update(d).eq('id', id);
+    if (error) { console.error(error); aviso('Não consegui atualizar o pedido: ' + error.message); return false; }
     await carregarFila();
+    return true;
   }
+  const marcarEnviado = id => mudar(id, 'enviada');
 
   function tempo(iso) {
     const m = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -237,46 +250,82 @@
 
   async function carregarFila(avisarNovos) {
     if (!sb || !usuario) { fila = []; desenharFila(); return; }
-    const campos = 'id,cliente,whats,celular,pers,codigo,texto_nome,foto_path,foto_whats,foto_alerta,urgente,entrega,criado_em,status,loja:lojas!pedidos_loja_id_fkey(nome)';
-    let r = await sb.from('pedidos').select(campos + ',previa_enviada_em').eq('status', 'recebido').order('id').limit(300);
-    if (r.error && /previa_/.test(r.error.message || '')) { temCampo = false; r = await sb.from('pedidos').select(campos).eq('status', 'recebido').order('id').limit(300); }
-    else if (!r.error) temCampo = true;
-    if (r.error) { console.error(r.error); return; }
-    const novos = (r.data || []).filter(p => !jaEnviado(p));
-    const chegaram = novos.filter(p => vistos.size && !vistos.has(p.id) && FILTROS[filtro][1](p));
-    novos.forEach(p => vistos.add(p.id));
-    fila = novos;
+    const { data, error } = await sb.from('pedidos')
+      .select('id,cliente,whats,celular,pers,codigo,texto_nome,foto_path,foto_whats,foto_alerta,urgente,entrega,criado_em,status,previa_enviada_em,previa_por,previa_aprovada_em,previa_aprovada_por,loja:lojas!pedidos_loja_id_fkey(nome)')
+      .eq('status', 'recebido').order('id').limit(400);
+    if (error) { console.error(error); return; }
+    const todos = data || [];
+    // pedido novo = entrou na lista "a fazer" (A montar ou Falta foto) e ainda não tinha sido visto
+    const aFazer = todos.filter(p => !p.previa_enviada_em && !p.previa_aprovada_em);
+    const chegaram = aFazer.filter(p => vistos.size && !vistos.has(p.id) && FILTROS[filtro][1](p));
+    todos.forEach(p => vistos.add(p.id));
+    fila = todos;
     desenharFila(new Set(chegaram.map(p => p.id)));
     if (avisarNovos && chegaram.length) avisar(chegaram);
   }
 
+  function cartaoFila(p, col, destacar) {
+    const tipo = p.pers === 'foto' ? 'Foto' : p.pers === 'nome' ? `Nome “${esc(p.texto_nome || '')}”` : `Estampa ${esc(p.codigo || '')}`;
+    const tags = [p.urgente && '<span class="tag verm">URGENTE</span>', p.pers === 'foto' && !p.foto_path && p.foto_whats && '<span class="tag">foto vem pelo WhatsApp</span>',
+      p.foto_alerta && '<span class="tag verm">foto pequena</span>', !p.whats && '<span class="tag verm">sem WhatsApp</span>',
+      p.entrega && `<span class="tag">entrega ${new Date(p.entrega + 'T12:00').toLocaleDateString('pt-BR')}</span>`].filter(Boolean).join('');
+    const quando = col === 'aguardando' ? `enviada ${tempo(p.previa_enviada_em)}` : col === 'aprovados' ? `aprovada ${tempo(p.previa_aprovada_em)}` : tempo(p.criado_em);
+    const por = col === 'aguardando' && p.previa_por ? ` por ${esc(p.previa_por)}` : col === 'aprovados' && p.previa_aprovada_por ? ` por ${esc(p.previa_aprovada_por)}` : '';
+    const botoes = {
+      montar: `<button class="btn prim" data-a="montar">Montar mockup</button><button class="btn" data-a="direto" title="Não precisa de prévia: vai direto para Aprovados">Sem prévia</button>`,
+      foto: `<button class="btn whats" data-a="pedirfoto">Pedir foto</button><button class="btn" data-a="montar" title="A foto chegou pelo WhatsApp: abrir para montar">Montar</button>`,
+      aguardando: `<button class="btn whats" data-a="aprovou">Cliente aprovou</button><button class="btn" data-a="ajuste" title="Volta para A montar">Pedir ajuste</button>`,
+      aprovados: `<button class="btn" data-a="montar" title="Abrir o mockup de novo">Abrir</button><button class="btn" data-a="desaprovar" title="Volta para Aguardando cliente">Desfazer</button>`,
+    }[col];
+    return `<div class="item-fila ${p.urgente ? 'urgente' : ''} ${destacar.has(p.id) ? 'novo' : ''}" data-id="${p.id}">
+      <div class="topo-item"><span class="num">#${p.id}</span><span class="quando">${quando}${por}</span></div>
+      <div class="cli">${esc(p.cliente || 'sem nome')}</div>
+      <div class="det">${esc(p.celular || '—')} · ${tipo} · ${esc(p.loja ? p.loja.nome : '')}</div>
+      <div class="tags">${tags}</div>
+      <div class="acoes">${botoes}</div>
+    </div>`;
+  }
+
   function desenharFila(destacar = new Set()) {
-    const lista = fila.filter(FILTROS[filtro][1]).sort((a, b) => (b.urgente - a.urgente) || String(a.entrega || '9').localeCompare(String(b.entrega || '9')) || a.id - b.id);
-    const b = $('#badgeFila'); b.hidden = !lista.length; b.textContent = lista.length;
-    document.title = (lista.length ? `(${lista.length}) ` : '') + 'Estúdio de Mockup';
+    const ordem = (a, b) => (b.urgente - a.urgente) || String(a.entrega || '9').localeCompare(String(b.entrega || '9')) || a.id - b.id;
+    const lista = fila.filter(FILTROS[filtro][1]);
+    const aFazer = lista.filter(p => !p.previa_enviada_em && !p.previa_aprovada_em).length;
+    const b = $('#badgeFila'); b.hidden = !aFazer; b.textContent = aFazer;
+    document.title = (aFazer ? `(${aFazer}) ` : '') + 'Estúdio de Mockup';
     $('#filtroFila').innerHTML = Object.entries(FILTROS).map(([k, [n]]) => `<button class="chip ${k === filtro ? 'sel' : ''}" data-f="${k}">${n}</button>`).join('');
     $('#filtroFila').querySelectorAll('[data-f]').forEach(x => x.onclick = () => { filtro = x.dataset.f; localStorageSet('filtroFila', filtro); desenharFila(); });
     $('#notaFila').textContent = !usuario ? 'Entre com o acesso da fábrica (botão Entrar, na tela Criar mockup) para ver os pedidos.'
-      : temCampo === false ? 'Pedidos recebidos sem prévia enviada. (A marcação de “prévia enviada” está guardada só neste computador por enquanto.)'
-      : 'Pedidos recebidos sem prévia enviada. A lista atualiza sozinha quando entra pedido novo.';
+      : 'Pedidos recebidos nas lojas. Tudo manual: os botões movem o pedido de coluna. A lista atualiza sozinha quando entra pedido novo.';
     const box = $('#listaFila');
     if (!usuario) { box.innerHTML = ''; return; }
-    if (!lista.length) { box.innerHTML = '<p class="vazia">Nenhum pedido esperando prévia 🎉</p>'; return; }
-    box.innerHTML = lista.map(p => {
-      const tipo = p.pers === 'foto' ? 'Foto' : p.pers === 'nome' ? `Nome “${esc(p.texto_nome || '')}”` : `Estampa ${esc(p.codigo || '')}`;
-      const tags = [p.urgente && '<span class="tag verm">URGENTE</span>', p.pers === 'foto' && !p.foto_path && p.foto_whats && '<span class="tag">foto no WhatsApp</span>',
-        p.foto_alerta && '<span class="tag verm">foto pequena</span>', !p.whats && '<span class="tag verm">sem WhatsApp</span>',
-        p.entrega && `<span class="tag">entrega ${new Date(p.entrega + 'T12:00').toLocaleDateString('pt-BR')}</span>`].filter(Boolean).join('');
-      return `<div class="item-fila ${p.urgente ? 'urgente' : ''} ${destacar.has(p.id) ? 'novo' : ''}">
-        <div class="topo-item"><span class="num">#${p.id}</span><span class="quando">${tempo(p.criado_em)}</span></div>
-        <div class="cli">${esc(p.cliente || 'sem nome')}</div>
-        <div class="det">${esc(p.celular || '—')} · ${tipo} · ${esc(p.loja ? p.loja.nome : '')}</div>
-        <div class="tags">${tags}</div>
-        <div class="acoes"><button class="btn prim" data-montar="${p.id}">Montar mockup</button><button class="btn" data-tirar="${p.id}" title="Tirar da fila sem enviar">Já resolvido</button></div>
-      </div>`;
+    box.innerHTML = COLUNAS.map(([k, nome, regra]) => {
+      const itens = lista.filter(regra).sort(ordem);
+      return `<section class="coluna col-${k}"><h3>${nome} <span>${itens.length}</span></h3>
+        ${itens.length ? itens.map(p => cartaoFila(p, k, destacar)).join('') : '<p class="vazia">Nada aqui</p>'}</section>`;
     }).join('');
-    box.querySelectorAll('[data-montar]').forEach(x => x.onclick = () => { irPara('editor'); $('#inPedido').value = x.dataset.montar; buscar(x.dataset.montar); });
-    box.querySelectorAll('[data-tirar]').forEach(x => x.onclick = () => marcarEnviado(+x.dataset.tirar));
+    box.querySelectorAll('.item-fila').forEach(c => {
+      const id = +c.dataset.id, p = fila.find(x => x.id === id);
+      c.querySelectorAll('[data-a]').forEach(bt => bt.onclick = async () => {
+        const a = bt.dataset.a;
+        if (a === 'montar') { irPara('editor'); $('#inPedido').value = id; buscar(id); }
+        else if (a === 'direto') { if (confirm(`Pedido #${id} não precisa de prévia? Ele vai direto para Aprovados.`)) mudar(id, 'direto'); }
+        else if (a === 'aprovou') { if (await mudar(id, 'aprovada')) aviso(`Pedido #${id} aprovado`); }
+        else if (a === 'ajuste') { if (await mudar(id, 'ajuste')) aviso(`Pedido #${id} voltou para A montar`); }
+        else if (a === 'desaprovar') mudar(id, 'desaprovar');
+        else if (a === 'pedirfoto') pedirFoto(p);
+      });
+    });
+  }
+
+  // "Pedir foto": abre a conversa com a mensagem pronta (não muda a coluna; o pedido sai de lá quando a prévia for enviada)
+  const MSG_FOTO = 'Oi, {nome}! Aqui é da Cell Store 😊 Para montar a sua capinha personalizada (pedido #{pedido}), precisamos da foto que vai na capinha. Pode enviar por aqui? Quanto melhor a qualidade da foto, mais bonita fica a impressão!';
+  function pedirFoto(p) {
+    const fone = telefone(p.whats);
+    if (!fone) return aviso('Este pedido não tem WhatsApp do cliente: confira no Portal');
+    const nome = primeiroNome(p.cliente);
+    let msg = nome ? MSG_FOTO.replaceAll('{nome}', nome) : MSG_FOTO.replace(/,?\s*\{nome\}/g, '');
+    msg = msg.replaceAll('{pedido}', p.id);
+    window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
   }
 
   // aviso de pedido novo: som + notificação do Windows (se ativada) + destaque na lista
