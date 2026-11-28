@@ -259,6 +259,8 @@ $('#btSalvar').onclick = async () => {
   m.camFixa = C.L && (C.L.camAuto || (C.L.camBlocos || []).length) ? await Motor.mascaraParaBlob(Motor.mascaraCongelada(C.L), C.L.W, C.L.H) : null;
   await DB.salvar(m); cacheCamadas.delete(m.id);
   await carregarModelos(); fecharCadastro(); listarModelos(); aviso('Modelo salvo');
+  // a tela de criação passa a usar o modelo recém-salvo (antes ficava com a cópia antiga até recarregar)
+  if (E.L && E.L.modelo.id === m.id) { const tf = E.tf && { ...E.tf }; E.L = null; await trocarModelo(); if (tf) { E.tf = tf; sincronizarControles(); desenharEditor(); } }
 };
 
 // ---------------- editor ----------------
@@ -429,7 +431,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281309', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281313', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -508,7 +510,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281309', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281313', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
