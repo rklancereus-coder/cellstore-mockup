@@ -109,7 +109,7 @@ function abrirCadastro(m) {
   C.m.camAuto = C.m.camAuto !== false; C.m.camLimiar = C.m.camLimiar ?? 0.6; C.m.camFolga = C.m.camFolga ?? 6; C.m.limpar = C.m.limpar ?? 70;
   for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100], ['#cadCamLimiar', 'camLimiar', 100], ['#cadCamFolga', 'camFolga', 1], ['#cadLimpar', 'limpar', 1]])
     $(id).value = Math.round(C.m[campo] * mult);
-  $('#cadCamAuto').checked = C.m.camAuto;
+  $('#cadCamAuto').checked = C.m.camAuto; $('#cadCamBloco').checked = C.m.camBloco !== false;
   atualizarRotulosCad(); listarCams(); infoCams();
   if (C.m.base) prepararCad(); else desenharCad();
 }
@@ -126,11 +126,13 @@ function infoCams() {
   if (!C.m.camAuto) { i.textContent = 'Desligado: marque as câmeras desenhando retângulos.'; return; }
   if (!C.L) { i.textContent = 'As câmeras serão encontradas quando você escolher a foto.'; return; }
   const n = C.L.camAutoN;
-  if (n) i.textContent = `✓ ${n} área(s) de câmera encontrada(s), contornadas em rosa na foto.`;
+  const blocos = (C.L.camBlocos || []).length;
+  if (n) i.textContent = blocos ? `✓ Bloco de câmera encontrado (${n} lentes): flash e sensores entram no recorte. Contorno em rosa na foto.` : `✓ ${n} área(s) de câmera encontrada(s), contornadas em rosa na foto.`;
   else { i.className = 'ajuda alerta'; i.textContent = 'Nenhuma câmera encontrada. Aumente “Escuro” ou desenhe um retângulo.'; }
 }
 let tCam;
 $('#cadCamAuto').onchange = e => { C.m.camAuto = e.target.checked; if (C.L) { C.L.modelo = C.m; Motor.detectarCams(C.L); } infoCams(); desenharCad(); };
+$('#cadCamBloco').onchange = e => { C.m.camBloco = e.target.checked; if (C.L) { C.L.modelo = C.m; Motor.detectarCams(C.L); } infoCams(); desenharCad(); };
 $('#cadCamLimiar').oninput = e => {
   C.m.camLimiar = e.target.value / 100; atualizarRotulosCad();
   clearTimeout(tCam); tCam = setTimeout(() => { if (C.L) { C.L.modelo = C.m; Motor.detectarCams(C.L); infoCams(); desenharCad(); } }, 120);
@@ -407,7 +409,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611280130', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611280140', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -486,7 +488,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280130', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280140', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }

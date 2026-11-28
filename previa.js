@@ -8,7 +8,7 @@ const Previa = (() => {
   const carregar = src => new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = src; });
 
   async function preparar() {
-    if (!logo) logo = await carregar('previa/logo.webp');
+    if (!logo) logo = await carregar('previa/logo-case.png');
     await Promise.all(['400 60px "Bebas Neue"', '800 24px Montserrat', '600 24px Montserrat', '500 22px Montserrat']
       .map(f => document.fonts.load(f).catch(() => { })));
   }
@@ -54,12 +54,12 @@ const Previa = (() => {
     // rótulo + logo
     x.fillStyle = MAG; x.font = '800 22px Montserrat';
     espacado(x, 'PRÉVIA PARA APROVAÇÃO', X, 84, 6);
-    const lg = logoCor(MARINHO, 190); x.drawImage(lg, W - X - lg.width, 84 - lg.height + 6);
+    const lg = logoCor(MARINHO, 200); x.drawImage(lg, W - X - lg.width, 40); // logo Cellstore Case
 
     // título
     x.fillStyle = MARINHO;
     const titulo = 'SUA CAPINHA PERSONALIZADA';
-    caber(x, titulo, t => `400 ${t}px "Bebas Neue"`, 92, W - 2 * X);
+    caber(x, titulo, t => `400 ${t}px "Bebas Neue"`, 92, W - 2 * X - lg.width - 30);
     x.fillText(titulo, X, 176);
 
     // palco do produto

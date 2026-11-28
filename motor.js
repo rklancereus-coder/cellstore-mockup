@@ -137,7 +137,7 @@ const Motor = (() => {
   // Numa capinha branca, a câmera (furo ou bloco) é a área escura dentro da capinha.
   function detectarCams(L) {
     const { W, H, m, modelo, caixa } = L, px = L.dados.data, N = W * H;
-    L.camAuto = null; L.camAutoN = 0;
+    L.camAuto = null; L.camAutoN = 0; L.camBlocos = []; const partes = [];
     if (modelo.camAuto !== false) {
       // tom do branco da capinha
       const hist = new Uint32Array(256); let total = 0;
@@ -184,8 +184,24 @@ const Motor = (() => {
         for (let y = 1; y < ch - 1; y++) for (let x = 1; x < cw - 1; x++)
           if (!fora[y * cw + x]) out[(y - 1 + by0) * W + (x - 1 + bx0)] = 1;
         L.camAutoN++;
+        partes.push({ x0: bx0, y0: by0, x1: bx1, y1: by1 });
       }
       if (L.camAutoN) L.camAuto = out;
+      // Lentes próximas = um bloco de câmera só (iPhone, Samsung...): o recorte cobre o bloco inteiro,
+      // incluindo flash, microfone e sensor, que são claros e não aparecem como "escuro".
+      const perto = caixa.w * 0.08, grupos = partes.map(p => [p]);
+      const dist = (a, b) => Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1), Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1));
+      for (let mudou = true; mudou;) {
+        mudou = false;
+        for (let a = 0; a < grupos.length && !mudou; a++) for (let b = a + 1; b < grupos.length && !mudou; b++)
+          if (grupos[a].some(p => grupos[b].some(q => dist(p, q) < perto))) { grupos[a].push(...grupos[b]); grupos.splice(b, 1); mudou = true; }
+      }
+      const marg = caixa.w * 0.035;
+      L.camBlocos = modelo.camBloco === false ? [] : grupos.filter(g => g.length >= 2).map(g => {
+        const x0 = Math.min(...g.map(p => p.x0)) - marg, y0 = Math.min(...g.map(p => p.y0)) - marg;
+        const x1 = Math.max(...g.map(p => p.x1)) + marg, y1 = Math.max(...g.map(p => p.y1)) + marg;
+        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      });
     }
     recalcularLuz(L);
   }
@@ -200,6 +216,7 @@ const Motor = (() => {
       bc.putImageData(id, 0, 0);
     }
     bc.fillStyle = '#000'; caminhoCams(bc, modelo.cams || [], W, H, modelo.raio ?? 22); bc.fill();
+    for (const b of L.camBlocos || []) { bc.beginPath(); bc.roundRect(b.x, b.y, b.w, b.h, Math.min(b.w, b.h) * 0.28); bc.fill(); }
     const folga = (modelo.camFolga ?? 6) * caixa.w / 1000;
     const masc = novoCanvas(W, H), mc = masc.getContext('2d');
     mc.filter = 'blur(0.7px)';
