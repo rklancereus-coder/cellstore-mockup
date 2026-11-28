@@ -1,0 +1,340 @@
+// Motor de camadas: a partir da foto da capinha lisa gera máscara, sombra e brilho,
+// e compõe a arte do cliente por cima como se estivesse impressa.
+const Motor = (() => {
+  const MAX_LADO = 1800;
+  const DPI = 300;
+
+  function novoCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+  function carregarImagem(fonte) {
+    return new Promise((ok, erro) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => erro(new Error('Não consegui abrir essa imagem.'));
+      img.src = typeof fonte === 'string' ? fonte : URL.createObjectURL(fonte);
+    });
+  }
+
+  // caminho das câmeras (retângulos de cantos redondos), coordenadas normalizadas 0..1
+  function caminhoCams(ctx, cams, W, H, raioPct) {
+    ctx.beginPath();
+    for (const c of cams) {
+      const x = c.x * W, y = c.y * H, w = c.w * W, h = c.h * H;
+      const r = Math.min(w, h) * (raioPct / 100);
+      ctx.roundRect(x, y, w, h, r);
+    }
+  }
+
+  // ---------- detecção da capinha ----------
+  function detectarMascara(dados, W, H, limiar) {
+    const px = dados.data, N = W * H;
+    const m = new Uint8Array(N); // 1 = capinha
+    // fundo transparente?
+    const cantos = [0, W - 1, (H - 1) * W, N - 1];
+    if (cantos.every(i => px[i * 4 + 3] < 128)) {
+      for (let i = 0; i < N; i++) m[i] = px[i * 4 + 3] >= 128 ? 1 : 0;
+      return ilhaCentral(m, W, H);
+    }
+    // crescimento do fundo a partir das bordas: entra quem é parecido com o vizinho
+    const passo = Math.max(3, limiar * 0.35);
+    const lim2 = passo * passo;
+    const fundo = new Uint8Array(N);
+    const fila = new Int32Array(N);
+    let ini = 0, fim = 0;
+    const borda = i => { if (!fundo[i]) { fundo[i] = 1; fila[fim++] = i; } };
+    for (let x = 0; x < W; x++) { borda(x); borda((H - 1) * W + x); }
+    for (let y = 0; y < H; y++) { borda(y * W); borda(y * W + W - 1); }
+    while (ini < fim) {
+      const i = fila[ini++], x = i % W;
+      const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+      const viz = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W];
+      for (const j of viz) {
+        if (j < 0 || j >= N || fundo[j]) continue;
+        const dr = px[j * 4] - r, dg = px[j * 4 + 1] - g, db = px[j * 4 + 2] - b;
+        if (dr * dr + dg * dg + db * db < lim2) { fundo[j] = 1; fila[fim++] = j; }
+      }
+    }
+    for (let i = 0; i < N; i++) m[i] = fundo[i] ? 0 : 1;
+    return ilhaCentral(m, W, H);
+  }
+
+  // fica só com a região ligada ao centro (descarta sujeiras soltas) e fecha buracos
+  function ilhaCentral(m, W, H) {
+    const N = W * H;
+    let semente = Math.floor(H / 2) * W + Math.floor(W / 2);
+    if (!m[semente]) {
+      // procura o pixel de capinha mais perto do centro numa espiral simples
+      let achou = -1;
+      for (let r = 1; r < Math.min(W, H) / 2 && achou < 0; r += 2)
+        for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+          const j = semente + dy * W + dx;
+          if (j >= 0 && j < N && m[j]) { achou = j; break; }
+        }
+      if (achou < 0) return m;
+      semente = achou;
+    }
+    const out = new Uint8Array(N), fila = new Int32Array(N);
+    let ini = 0, fim = 0;
+    out[semente] = 1; fila[fim++] = semente;
+    while (ini < fim) {
+      const i = fila[ini++], x = i % W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (j < 0 || j >= N || out[j] || !m[j]) continue;
+        out[j] = 1; fila[fim++] = j;
+      }
+    }
+    // fecha buracos: tudo que não é capinha e não toca a borda vira capinha
+    const fora = new Uint8Array(N); ini = 0; fim = 0;
+    const add = i => { if (!out[i] && !fora[i]) { fora[i] = 1; fila[fim++] = i; } };
+    for (let x = 0; x < W; x++) { add(x); add((H - 1) * W + x); }
+    for (let y = 0; y < H; y++) { add(y * W); add(y * W + W - 1); }
+    while (ini < fim) {
+      const i = fila[ini++], x = i % W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (j < 0 || j >= N) continue; add(j);
+      }
+    }
+    for (let i = 0; i < N; i++) out[i] = fora[i] ? 0 : 1;
+    return out;
+  }
+
+  // ---------- preparação das camadas de um modelo ----------
+  async function preparar(modelo) {
+    const img = await carregarImagem(modelo.base);
+    const esc = Math.min(1, MAX_LADO / Math.max(img.naturalWidth, img.naturalHeight));
+    const W = Math.round(img.naturalWidth * esc), H = Math.round(img.naturalHeight * esc);
+    const base = novoCanvas(W, H);
+    base.getContext('2d').drawImage(img, 0, 0, W, H);
+    const L = { W, H, base, modelo, tmpA: novoCanvas(W, H), tmpB: novoCanvas(W, H) };
+    L.dados = base.getContext('2d').getImageData(0, 0, W, H);
+    recalcularMascara(L);
+    return L;
+  }
+
+  function recalcularMascara(L) {
+    const { W, H, modelo } = L;
+    const m = detectarMascara(L.dados, W, H, modelo.limiar ?? 40);
+    L.m = m;
+    // caixa da capinha
+    let x0 = W, y0 = H, x1 = 0, y1 = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (m[y * W + x]) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 <= x0) { x0 = 0; y0 = 0; x1 = W - 1; y1 = H - 1; }
+    L.caixa = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, cx: (x0 + x1 + 1) / 2, cy: (y0 + y1 + 1) / 2 };
+    // máscara suavizada
+    const bruta = novoCanvas(W, H), bc = bruta.getContext('2d');
+    const id = bc.createImageData(W, H);
+    for (let i = 0; i < W * H; i++) { id.data[i * 4 + 3] = m[i] ? 255 : 0; }
+    bc.putImageData(id, 0, 0);
+    const masc = novoCanvas(W, H), mc = masc.getContext('2d');
+    mc.filter = 'blur(0.8px)'; mc.drawImage(bruta, 0, 0); mc.filter = 'none';
+    L.mascara = masc;
+    recalcularLuz(L);
+  }
+
+  // sombra (multiplicar) e brilho (clarear) tirados da própria foto
+  function recalcularLuz(L) {
+    const { W, H, modelo, m } = L, px = L.dados.data;
+    const cams = modelo.cams || [];
+    // pixels das câmeras não entram na conta
+    const cm = novoCanvas(W, H), cc = cm.getContext('2d');
+    cc.fillStyle = '#000'; caminhoCams(cc, cams, W, H, modelo.raio ?? 22); cc.fill();
+    const camPx = cc.getImageData(0, 0, W, H).data;
+    const lum = new Float32Array(W * H);
+    const hist = new Uint32Array(256); let total = 0;
+    for (let i = 0; i < W * H; i++) {
+      const l = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+      lum[i] = l;
+      if (m[i] && !camPx[i * 4 + 3]) { hist[l | 0]++; total++; }
+    }
+    // referência = tom mais comum do branco da capinha (percentil 60)
+    let acc = 0, ref = 230;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.6) { ref = Math.max(40, v); break; } }
+    const kS = modelo.sombra ?? 0.85, kB = modelo.brilho ?? 0.7;
+    const sombra = novoCanvas(W, H), luz = novoCanvas(W, H);
+    const sd = sombra.getContext('2d').createImageData(W, H), ld = luz.getContext('2d').createImageData(W, H);
+    for (let i = 0; i < W * H; i++) {
+      const l = lum[i];
+      const s = 255 * (1 - kS * (1 - Math.min(1, l / ref)));
+      sd.data[i * 4] = sd.data[i * 4 + 1] = sd.data[i * 4 + 2] = s; sd.data[i * 4 + 3] = 255;
+      const b = Math.max(0, Math.min(1, (l - ref) / Math.max(8, 255 - ref))) * kB;
+      ld.data[i * 4] = ld.data[i * 4 + 1] = ld.data[i * 4 + 2] = 255; ld.data[i * 4 + 3] = b * 255;
+    }
+    sombra.getContext('2d').putImageData(sd, 0, 0);
+    luz.getContext('2d').putImageData(ld, 0, 0);
+    L.sombra = sombra; L.luz = luz; L.ref = ref;
+  }
+
+  // ---------- composição ----------
+  function desenharArte(ctx, arte, tf) {
+    ctx.save();
+    ctx.translate(tf.x, tf.y);
+    ctx.rotate(tf.rot);
+    ctx.scale(tf.s * (tf.flip ? -1 : 1), tf.s);
+    const w = arte.naturalWidth || arte.width, h = arte.naturalHeight || arte.height;
+    ctx.drawImage(arte, -w / 2, -h / 2);
+    ctx.restore();
+  }
+
+  // ---------- textos ----------
+  const ALT_LINHA = 1.15;
+  function fonteCss(t) { return `${t.peso || 400} ${t.tam}px "${t.fonte}"`; }
+  let ctxMedida;
+  function medirTexto(t) {
+    ctxMedida = ctxMedida || novoCanvas(4, 4).getContext('2d');
+    ctxMedida.font = fonteCss(t);
+    if ('letterSpacing' in ctxMedida) ctxMedida.letterSpacing = (t.esp || 0) * t.tam / 100 + 'px';
+    const linhas = (t.txt || ' ').split('\n');
+    const w = Math.max(...linhas.map(l => ctxMedida.measureText(l).width), t.tam * 0.3);
+    const borda = (t.contorno || 0) * t.tam / 100;
+    return { w: w + borda * 2, h: linhas.length * t.tam * ALT_LINHA + borda * 2, linhas };
+  }
+  function desenharTexto(ctx, t) {
+    const { linhas } = medirTexto(t);
+    ctx.save();
+    ctx.translate(t.x, t.y); ctx.rotate(t.rot || 0);
+    ctx.font = fonteCss(t);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = (t.esp || 0) * t.tam / 100 + 'px';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const lh = t.tam * ALT_LINHA, y0 = -(linhas.length - 1) * lh / 2;
+    const borda = (t.contorno || 0) * t.tam / 100;
+    const sombra = () => { ctx.shadowColor = 'rgba(0,0,0,.38)'; ctx.shadowBlur = t.tam * 0.12; ctx.shadowOffsetY = t.tam * 0.05; };
+    const semSombra = () => { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; };
+    if (borda > 0) {
+      ctx.lineJoin = 'round'; ctx.lineWidth = borda * 2; ctx.strokeStyle = t.corContorno || '#fff';
+      if (t.sombra) sombra();
+      linhas.forEach((l, i) => ctx.strokeText(l, 0, y0 + i * lh));
+      semSombra();
+    } else if (t.sombra) sombra();
+    ctx.fillStyle = t.cor || '#000';
+    linhas.forEach((l, i) => ctx.fillText(l, 0, y0 + i * lh));
+    ctx.restore();
+  }
+  // ponto (em px da foto base) cai dentro do texto?
+  function acertaTexto(t, x, y) {
+    const { w, h } = medirTexto(t), r = -(t.rot || 0);
+    const dx = x - t.x, dy = y - t.y;
+    const lx = dx * Math.cos(r) - dy * Math.sin(r), ly = dx * Math.sin(r) + dy * Math.cos(r);
+    return Math.abs(lx) <= w / 2 + t.tam * 0.15 && Math.abs(ly) <= h / 2 + t.tam * 0.1;
+  }
+
+  // fundo + foto + textos, no sistema de coordenadas da foto base
+  function desenharConteudo(ctx, L, c) {
+    if (c.fundo) {
+      const k = L.caixa;
+      if (c.fundo.startsWith('g:')) { // degradê "g:#cor1,#cor2" de cima para baixo
+        const [a, b] = c.fundo.slice(2).split(',');
+        const g = ctx.createLinearGradient(k.x, k.y, k.x + k.w * 0.35, k.y + k.h);
+        g.addColorStop(0, a); g.addColorStop(1, b); ctx.fillStyle = g;
+      } else ctx.fillStyle = c.fundo;
+      ctx.fillRect(k.x - 50, k.y - 50, k.w + 100, k.h + 100);
+    }
+    if (c.arte) desenharArte(ctx, c.arte, c.tf);
+    for (const t of c.textos || []) if (t.txt) desenharTexto(ctx, t);
+  }
+  const temConteudo = c => c && (c.arte || c.fundo || (c.textos || []).some(t => t.txt));
+
+  // compõe no canvas de saída (mesmo tamanho da foto base)
+  function compor(L, saida, c, guias) {
+    const { W, H, modelo } = L;
+    if (saida.width !== W) saida.width = W;
+    if (saida.height !== H) saida.height = H;
+    const ctx = saida.getContext('2d');
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(L.base, 0, 0);
+    if (temConteudo(c)) {
+      const a = L.tmpA.getContext('2d'), b = L.tmpB.getContext('2d');
+      a.globalCompositeOperation = 'source-over'; a.clearRect(0, 0, W, H);
+      desenharConteudo(a, L, c);
+      a.globalCompositeOperation = 'destination-in'; a.drawImage(L.mascara, 0, 0);
+      a.globalCompositeOperation = 'destination-out';
+      caminhoCams(a, modelo.cams || [], W, H, modelo.raio ?? 22); a.fill();
+      b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, W, H); b.drawImage(L.tmpA, 0, 0);
+      a.globalCompositeOperation = 'multiply'; a.drawImage(L.sombra, 0, 0);
+      a.globalCompositeOperation = 'destination-in'; a.drawImage(L.tmpB, 0, 0);
+      a.globalCompositeOperation = 'source-atop'; a.drawImage(L.luz, 0, 0);
+      a.globalCompositeOperation = 'source-over';
+      ctx.drawImage(L.tmpA, 0, 0);
+    }
+    const lw = Math.max(2, W / 400);
+    if (guias && (modelo.cams || []).length) {
+      ctx.save();
+      ctx.lineWidth = lw;
+      ctx.setLineDash([lw * 4, lw * 3]);
+      ctx.strokeStyle = '#d81b7a';
+      caminhoCams(ctx, modelo.cams, W, H, modelo.raio ?? 22); ctx.stroke();
+      ctx.restore();
+    }
+    // texto selecionado e guia de centro (só na tela, nunca no arquivo)
+    const sel = c && c.sel && (c.textos || []).find(t => t.id === c.sel);
+    if (sel) {
+      const { w, h } = medirTexto(sel);
+      ctx.save(); ctx.translate(sel.x, sel.y); ctx.rotate(sel.rot || 0);
+      ctx.lineWidth = lw; ctx.setLineDash([lw * 3, lw * 2]); ctx.strokeStyle = '#3a7bff';
+      ctx.strokeRect(-w / 2 - sel.tam * 0.1, -h / 2 - sel.tam * 0.05, w + sel.tam * 0.2, h + sel.tam * 0.1);
+      ctx.restore();
+    }
+    if (c && c.guiaCentro) {
+      ctx.save(); ctx.strokeStyle = '#3a7bff'; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(L.caixa.cx, L.caixa.y); ctx.lineTo(L.caixa.cx, L.caixa.y + L.caixa.h); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // escala para a arte cobrir a capinha inteira
+  function escalaCobrir(L, arte, rot) {
+    const w = arte.naturalWidth || arte.width, h = arte.naturalHeight || arte.height;
+    const c = Math.abs(Math.cos(rot)), s = Math.abs(Math.sin(rot));
+    const bw = w * c + h * s, bh = w * s + h * c;
+    // 7% a mais para a arte passar da borda e cobrir a sangria da impressão
+    return Math.max(L.caixa.w / bw, L.caixa.h / bh) * 1.07;
+  }
+
+  // dpi efetivo da foto do cliente no tamanho real impresso
+  function dpiEfetivo(L, tf) {
+    const mmPorPx = L.modelo.w / L.caixa.w;
+    return 25.4 / (tf.s * mmPorPx);
+  }
+
+  // ---------- arquivo de impressão ----------
+  function impressao(L, conteudo, op) {
+    const { modelo, caixa } = L;
+    const dpmm = DPI / 25.4, sg = op.sangria || 0;
+    const Pw = Math.round((modelo.w + 2 * sg) * dpmm), Ph = Math.round((modelo.h + 2 * sg) * dpmm);
+    const c = novoCanvas(Pw, Ph), ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, Pw, Ph);
+    const k = (modelo.w * dpmm) / caixa.w;
+    ctx.save();
+    if (op.espelhar) { ctx.translate(Pw, 0); ctx.scale(-1, 1); }
+    ctx.translate(Pw / 2, Ph / 2); ctx.scale(k, k); ctx.translate(-caixa.cx, -caixa.cy);
+    ctx.imageSmoothingQuality = 'high';
+    desenharConteudo(ctx, L, conteudo);
+    if (op.marcas) {
+      ctx.lineWidth = 2 / k; ctx.strokeStyle = '#d81b7a';
+      ctx.strokeRect(caixa.x, caixa.y, caixa.w, caixa.h);
+      caminhoCams(ctx, modelo.cams || [], L.W, L.H, modelo.raio ?? 22); ctx.stroke();
+    }
+    ctx.restore();
+    return c;
+  }
+
+  // ---------- PNG com 300 dpi gravado no arquivo ----------
+  const tabelaCRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc(bytes) { let c = 0xffffffff; for (const b of bytes) c = tabelaCRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  async function pngComDpi(canvas, dpi) {
+    const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    const ppm = Math.round(dpi / 0.0254);
+    const ch = new Uint8Array(21), dv = new DataView(ch.buffer);
+    dv.setUint32(0, 9); ch.set([112, 72, 89, 115], 4); // pHYs
+    dv.setUint32(8, ppm); dv.setUint32(12, ppm); ch[16] = 1;
+    dv.setUint32(17, crc(ch.subarray(4, 17)));
+    const fimIHDR = 8 + 25;
+    const out = new Uint8Array(buf.length + 21);
+    out.set(buf.subarray(0, fimIHDR), 0); out.set(ch, fimIHDR); out.set(buf.subarray(fimIHDR), fimIHDR + 21);
+    return new Blob([out], { type: 'image/png' });
+  }
+
+  return { medirTexto, acertaTexto, temConteudo, preparar, recalcularMascara, recalcularLuz, compor, escalaCobrir, dpiEfetivo, impressao, pngComDpi, carregarImagem, caminhoCams, novoCanvas, DPI };
+})();

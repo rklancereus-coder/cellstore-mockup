@@ -1,0 +1,645 @@
+// Estúdio de Mockup — telas, interação e exportação
+const $ = s => document.querySelector(s);
+const SUGESTOES = {
+  'iPhone 11': [75.7, 150.9], 'iPhone 13': [71.5, 146.7], 'iPhone 15': [71.6, 147.6],
+  'iPhone 16 Pro Max': [77.6, 163.0], 'Galaxy A05s': [77.8, 168.0], 'Galaxy A15': [76.8, 160.1],
+  'Galaxy A55': [77.4, 161.1], 'Moto G24': [75.5, 163.5], 'Moto G54': [73.8, 161.6], 'Redmi Note 13': [75.8, 162.2],
+};
+
+let modelos = [];
+const cacheCamadas = new Map();
+const E = { L: null, arte: null, arteNome: '', tf: null, s0: 1, textos: [], sel: null, fundo: null, guiaCentro: false };
+const conteudo = (tela = true) => ({ arte: E.arte, tf: E.tf, textos: E.textos, fundo: E.fundo, sel: tela ? E.sel : null, guiaCentro: tela && E.guiaCentro });
+
+function aviso(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2600); }
+const slug = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+function baixar(blob, nome) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+const hoje = () => new Date().toLocaleDateString('sv-SE');
+
+// ---------------- abas ----------------
+document.querySelectorAll('.aba').forEach(b => b.onclick = () => irPara(b.dataset.tela));
+function irPara(tela) {
+  document.querySelectorAll('.aba').forEach(b => b.classList.toggle('ativa', b.dataset.tela === tela));
+  $('#tela-editor').hidden = tela !== 'editor';
+  $('#tela-modelos').hidden = tela !== 'modelos';
+  if (tela === 'modelos') { fecharCadastro(); listarModelos(); }
+  else desenharEditor();
+}
+
+// ---------------- modelos ----------------
+async function carregarModelos() {
+  modelos = (await DB.todos()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+  if (!modelos.length) await criarDemo();
+  preencherSelect();
+}
+
+async function criarDemo() {
+  try {
+    const blob = await (await fetch('demo/capinha-demo.jpg')).blob();
+    const m = { id: 'demo', nome: 'Demonstração (apagar depois)', w: 71.6, h: 147.6, base: blob, limiar: 40,
+      cams: [{ x: 0.26, y: 0.14, w: 0.23, h: 0.1533 }], raio: 24, sombra: 0.85, brilho: 0.5, criado: Date.now() };
+    await DB.salvar(m); modelos = [m];
+  } catch (e) { console.warn('sem demo', e); }
+}
+
+function preencherSelect() {
+  const sel = $('#selModelo'), atual = sel.value;
+  sel.innerHTML = modelos.length ? modelos.map(m => `<option value="${m.id}">${m.nome}</option>`).join('')
+    : '<option value="">Cadastre um modelo na aba Modelos</option>';
+  if (modelos.some(m => m.id === atual)) sel.value = atual;
+  const salvo = localStorageGet('ultimoModelo');
+  if (!atual && salvo && modelos.some(m => m.id === salvo)) sel.value = salvo;
+}
+function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch { } }
+
+async function camadas(id) {
+  if (cacheCamadas.has(id)) return cacheCamadas.get(id);
+  const m = modelos.find(x => x.id === id); if (!m) return null;
+  const L = await Motor.preparar(m); cacheCamadas.set(id, L); return L;
+}
+
+function listarModelos() {
+  const box = $('#cartoes');
+  if (!modelos.length) { box.innerHTML = '<p class="nota">Nenhum modelo ainda. Clique em “+ Novo modelo”.</p>'; return; }
+  box.innerHTML = '';
+  for (const m of modelos) {
+    const d = document.createElement('div'); d.className = 'cartao';
+    d.innerHTML = `<img alt=""><b></b><small>${m.w} × ${m.h} mm · ${(m.cams || []).length} câmera(s)</small>
+      <div class="acoes"><button class="btn" data-a="editar">Editar</button><button class="btn perigo" data-a="apagar">Apagar</button></div>`;
+    d.querySelector('b').textContent = m.nome;
+    d.querySelector('img').src = URL.createObjectURL(m.base);
+    d.querySelector('[data-a=editar]').onclick = () => abrirCadastro(m);
+    d.querySelector('[data-a=apagar]').onclick = async () => {
+      if (!confirm(`Apagar o modelo “${m.nome}”?`)) return;
+      await DB.apagar(m.id); cacheCamadas.delete(m.id); await carregarModelos(); listarModelos(); aviso('Modelo apagado');
+    };
+    box.appendChild(d);
+  }
+}
+
+// ---------------- pacote (levar para outro computador) ----------------
+const blobParaDataURL = b => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+$('#btExportar').onclick = async () => {
+  const lista = [];
+  for (const m of modelos) lista.push({ ...m, base: await blobParaDataURL(m.base) });
+  baixar(new Blob([JSON.stringify({ app: 'estudio-mockup', versao: 1, modelos: lista })], { type: 'application/json' }), `modelos-capinhas-${hoje()}.json`);
+};
+$('#inPacote').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const p = JSON.parse(await f.text());
+    if (p.app !== 'estudio-mockup') throw 0;
+    for (const m of p.modelos) { m.base = await (await fetch(m.base)).blob(); await DB.salvar(m); cacheCamadas.delete(m.id); }
+    await carregarModelos(); listarModelos(); aviso(`${p.modelos.length} modelo(s) importado(s)`);
+  } catch { aviso('Esse arquivo não é um pacote de modelos válido'); }
+};
+
+// ---------------- cadastro ----------------
+const C = { m: null, L: null, arrasto: null, teste: null };
+$('#sugestoes').innerHTML = Object.keys(SUGESTOES).map(n => `<option value="${n}">`).join('');
+$('#btNovo').onclick = () => abrirCadastro(null);
+$('#btCancelar').onclick = fecharCadastro;
+
+function abrirCadastro(m) {
+  C.m = m ? structuredClone({ ...m, base: null }) : { id: 'm' + Date.now(), nome: '', w: '', h: '', limiar: 40, cams: [], raio: 22, sombra: 0.85, brilho: 0.7 };
+  C.m.base = m ? m.base : null; C.L = null;
+  $('.lista-modelos').hidden = true; $('#cadastro').hidden = false;
+  $('#cadNome').value = C.m.nome; $('#cadW').value = C.m.w; $('#cadH').value = C.m.h;
+  for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100]])
+    $(id).value = Math.round(C.m[campo] * mult);
+  atualizarRotulosCad(); listarCams();
+  if (C.m.base) prepararCad(); else desenharCad();
+}
+function fecharCadastro() { $('#cadastro').hidden = true; $('.lista-modelos').hidden = false; C.L = null; }
+
+$('#inBase').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { C.m.base = f; prepararCad(); } };
+async function prepararCad() {
+  try { C.L = await Motor.preparar(C.m); } catch (e) { aviso(e.message); return; }
+  conferirProporcao(); desenharCad();
+}
+$('#cadNome').oninput = e => {
+  C.m.nome = e.target.value.trim();
+  const s = SUGESTOES[C.m.nome];
+  if (s && !$('#cadW').value && !$('#cadH').value) { $('#cadW').value = s[0]; $('#cadH').value = s[1]; C.m.w = s[0]; C.m.h = s[1]; conferirProporcao(); }
+};
+$('#cadW').oninput = e => { C.m.w = parseFloat(e.target.value) || ''; conferirProporcao(); };
+$('#cadH').oninput = e => { C.m.h = parseFloat(e.target.value) || ''; conferirProporcao(); };
+function conferirProporcao() {
+  const a = $('#avisoProp'); a.className = 'ajuda'; a.textContent = '';
+  if (!C.L || !C.m.w || !C.m.h) { a.textContent = 'Use a medida da área impressa da capinha (o molde do fornecedor). Sugestões vêm com a medida do aparelho.'; return; }
+  const foto = C.L.caixa.w / C.L.caixa.h, mm = C.m.w / C.m.h, dif = Math.abs(foto / mm - 1);
+  if (dif > 0.03) { a.className = 'ajuda alerta'; a.textContent = `A proporção da foto (${(foto * 100).toFixed(1)}%) difere ${Math.round(dif * 100)}% das medidas. Confira o recorte ou as medidas: a impressão pode sair deslocada.`; }
+  else a.textContent = 'Proporção da foto bate com as medidas ✓';
+}
+
+let tLimiar;
+const ligarFaixa = (id, campo, div, fn) => $(id).oninput = e => { C.m[campo] = e.target.value / div; atualizarRotulosCad(); fn(); };
+ligarFaixa('#cadLimiar', 'limiar', 1, () => { clearTimeout(tLimiar); tLimiar = setTimeout(() => { if (C.L) { C.L.modelo = C.m; Motor.recalcularMascara(C.L); conferirProporcao(); desenharCad(); } }, 120); });
+ligarFaixa('#cadRaio', 'raio', 1, () => luzCad());
+ligarFaixa('#cadSombra', 'sombra', 100, () => luzCad());
+ligarFaixa('#cadBrilho', 'brilho', 100, () => luzCad());
+$('#ckTeste').onchange = desenharCad;
+function luzCad() { if (C.L) { C.L.modelo = C.m; Motor.recalcularLuz(C.L); } desenharCad(); }
+function atualizarRotulosCad() {
+  $('#vLimiar').textContent = C.m.limiar; $('#vRaio').textContent = C.m.raio + '%';
+  $('#vSombra').textContent = Math.round(C.m.sombra * 100) + '%'; $('#vBrilho').textContent = Math.round(C.m.brilho * 100) + '%';
+}
+function listarCams() {
+  const box = $('#listaCams');
+  if (!C.m.cams.length) { box.innerHTML = '<span class="vaz">Nenhuma marcada. Desenhe sobre a foto.</span>'; return; }
+  box.innerHTML = '';
+  C.m.cams.forEach((c, i) => {
+    const d = document.createElement('div'); d.className = 'item';
+    d.innerHTML = `<span>Câmera ${i + 1}</span><button title="Remover">✕</button>`;
+    d.querySelector('button').onclick = () => { C.m.cams.splice(i, 1); listarCams(); luzCad(); };
+    box.appendChild(d);
+  });
+}
+
+function estampaTeste() {
+  if (C.teste) return C.teste;
+  const c = Motor.novoCanvas(600, 1200), x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 600, 1200);
+  g.addColorStop(0, '#ff5fa2'); g.addColorStop(.5, '#7b5cff'); g.addColorStop(1, '#27c4e8');
+  x.fillStyle = g; x.fillRect(0, 0, 600, 1200);
+  x.globalAlpha = .25; x.fillStyle = '#fff';
+  for (let i = 0; i < 1800; i += 60) { x.save(); x.translate(i - 600, 0); x.rotate(.5); x.fillRect(0, 0, 22, 1600); x.restore(); }
+  x.globalAlpha = 1; x.font = '800 90px Montserrat, sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff';
+  x.fillText('TESTE', 300, 640);
+  return C.teste = c;
+}
+
+function desenharCad() {
+  const cv = $('#cvCad');
+  if (!C.L) { cv.width = 600; cv.height = 900; const x = cv.getContext('2d'); x.fillStyle = '#f0edf4'; x.fillRect(0, 0, 600, 900); x.fillStyle = '#6b6578'; x.font = '600 22px Montserrat'; x.textAlign = 'center'; x.fillText('Escolha a foto da capinha lisa', 300, 450); return; }
+  C.L.modelo = C.m;
+  const teste = $('#ckTeste').checked;
+  let tf = null, arte = null;
+  if (teste) { arte = estampaTeste(); const s = Motor.escalaCobrir(C.L, arte, 0); tf = { x: C.L.caixa.cx, y: C.L.caixa.cy, s, rot: 0, flip: false }; }
+  Motor.compor(C.L, cv, arte ? { arte, tf } : null, true);
+  const x = cv.getContext('2d');
+  if (!teste) { // mostra o que ficou de fora do recorte
+    const t = C.L.tmpB, tc = t.getContext('2d');
+    tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, t.width, t.height);
+    tc.fillStyle = 'rgba(216,27,122,.45)'; tc.fillRect(0, 0, t.width, t.height);
+    tc.globalCompositeOperation = 'destination-out'; tc.drawImage(C.L.mascara, 0, 0); tc.globalCompositeOperation = 'source-over';
+    x.drawImage(t, 0, 0);
+  }
+  // número das câmeras e retângulo sendo desenhado
+  x.save(); x.font = `700 ${Math.round(C.L.W / 30)}px Montserrat`; x.fillStyle = '#d81b7a';
+  C.m.cams.forEach((c, i) => x.fillText(i + 1, c.x * C.L.W + 6, c.y * C.L.H - 8));
+  if (C.arrasto) { const r = C.arrasto; x.strokeStyle = '#d81b7a'; x.lineWidth = 3; x.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); }
+  x.restore();
+}
+
+function pontoCanvas(cv, e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
+{
+  const cv = $('#cvCad');
+  cv.addEventListener('pointerdown', e => { if (!C.L) return; const p = pontoCanvas(cv, e); C.arrasto = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => { if (!C.arrasto) return; const p = pontoCanvas(cv, e); C.arrasto.x1 = p.x; C.arrasto.y1 = p.y; desenharCad(); });
+  cv.addEventListener('pointerup', () => {
+    const r = C.arrasto; C.arrasto = null; if (!r) return;
+    const x = Math.min(r.x0, r.x1), y = Math.min(r.y0, r.y1), w = Math.abs(r.x1 - r.x0), h = Math.abs(r.y1 - r.y0);
+    if (w > 8 && h > 8) { C.m.cams.push({ x: x / C.L.W, y: y / C.L.H, w: w / C.L.W, h: h / C.L.H }); listarCams(); luzCad(); }
+    else desenharCad();
+  });
+}
+
+$('#btSalvar').onclick = async () => {
+  const m = C.m;
+  if (!m.base) return aviso('Escolha a foto da capinha lisa');
+  if (!m.nome) return aviso('Dê um nome ao modelo');
+  if (!(m.w > 20 && m.h > 40)) return aviso('Preencha a largura e a altura em mm');
+  if (!m.cams.length && !confirm('Nenhuma câmera marcada. Salvar assim mesmo?')) return;
+  if (!(m.base instanceof Blob)) return aviso('Foto inválida');
+  m.criado = m.criado || Date.now();
+  await DB.salvar(m); cacheCamadas.delete(m.id);
+  await carregarModelos(); fecharCadastro(); listarModelos(); aviso('Modelo salvo');
+};
+
+// ---------------- editor ----------------
+const cv = $('#cv');
+$('#selModelo').onchange = async () => { localStorageSet('ultimoModelo', $('#selModelo').value); await trocarModelo(); };
+
+async function trocarModelo() {
+  const id = $('#selModelo').value;
+  const antes = E.L && E.L.caixa;
+  E.L = id ? await camadas(id) : null;
+  if (E.arte && E.L) encaixar();
+  // textos acompanham a troca de modelo (mesma posição relativa na capinha)
+  if (antes && E.L) {
+    const k = E.L.caixa.w / antes.w;
+    for (const t of E.textos) { t.x = E.L.caixa.cx + (t.x - antes.cx) * k; t.y = E.L.caixa.cy + (t.y - antes.cy) * k; t.tam *= k; }
+  }
+  painelTexto();
+  desenharEditor();
+}
+
+function encaixar() {
+  const rot = E.tf ? E.tf.rot : 0, flip = E.tf ? E.tf.flip : false;
+  E.s0 = Motor.escalaCobrir(E.L, E.arte, 0);
+  E.tf = { x: E.L.caixa.cx, y: E.L.caixa.cy, s: Motor.escalaCobrir(E.L, E.arte, rot), rot, flip };
+  sincronizarControles();
+}
+
+async function abrirFoto(arquivo) {
+  if (!arquivo || !arquivo.type.startsWith('image/')) return aviso('Isso não é uma imagem');
+  try { E.foto = await Motor.carregarImagem(arquivo); } catch (e) { return aviso(e.message); }
+  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null;
+  $('#opcRecorte').hidden = true; $('#btRecortar').hidden = false; $('#barraRecorte').hidden = true; marcarPincel();
+  E.arteNome = (arquivo.name || '').replace(/\.[^.]+$/, '');
+  E.tf = null;
+  if (!E.L) await trocarModelo();
+  if (E.L) encaixar();
+  $('#ajustes').hidden = false;
+  desenharEditor();
+}
+$('#inFoto').onchange = e => { const f = e.target.files[0]; e.target.value = ''; abrirFoto(f); };
+
+// arrastar arquivo e colar (Ctrl+V do WhatsApp Web)
+const palco = $('#palco');
+palco.addEventListener('dragover', e => { e.preventDefault(); palco.classList.add('solta'); });
+palco.addEventListener('dragleave', () => palco.classList.remove('solta'));
+palco.addEventListener('drop', e => { e.preventDefault(); palco.classList.remove('solta'); abrirFoto(e.dataTransfer.files[0]); });
+document.addEventListener('paste', e => {
+  if ($('#tela-editor').hidden) return;
+  const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (it) { abrirFoto(it.getAsFile()); aviso('Foto colada'); }
+});
+
+let quadro = 0;
+function desenharEditor() {
+  cancelAnimationFrame(quadro);
+  quadro = requestAnimationFrame(() => {
+    const tem = Motor.temConteudo(conteudo());
+    $('#vazioEditor').hidden = tem;
+    $('#dicaPalco').hidden = !tem;
+    $('#saidas').hidden = !tem;
+    if (!E.L) { cv.width = 1; cv.height = 1; return; }
+    Motor.compor(E.L, cv, conteudo(), $('#ckGuias').checked && tem);
+    if (E.cursorPincel) {
+      const x = cv.getContext('2d'), c = E.cursorPincel;
+      x.save(); x.lineWidth = Math.max(2, cv.width / 500);
+      x.strokeStyle = E.pincel === 'apagar' ? '#d6342c' : '#1f9d55';
+      x.beginPath(); x.arc(c.x, c.y, c.r, 0, Math.PI * 2); x.stroke(); x.restore();
+    }
+    atualizarQualidade();
+  });
+}
+
+function atualizarQualidade() {
+  const box = $('#qual');
+  if (!E.arte || !E.L) { box.hidden = true; return; }
+  const dpi = Math.round(Motor.dpiEfetivo(E.L, E.tf));
+  let cls = '', txt = 'Ótima para imprimir';
+  if (dpi < 110) { cls = 'ruim'; txt = 'Vai sair borrada: peça foto maior'; }
+  else if (dpi < 170) { cls = 'meio'; txt = 'Aceitável, pode perder nitidez'; }
+  else if (dpi < 240) txt = 'Boa para imprimir';
+  box.hidden = false; box.className = 'qual ' + cls;
+  $('#qualTxt').textContent = txt;
+  $('#qualDpi').textContent = `${dpi} dpi no tamanho real · foto de ${E.foto.naturalWidth}×${E.foto.naturalHeight}px`;
+}
+
+function sincronizarControles() {
+  if (!E.tf) return;
+  const z = Math.round(E.tf.s / E.s0 * 100);
+  $('#rgZoom').value = Math.min(400, Math.max(5, z)); $('#vZoom').textContent = z + '%';
+  let g = Math.round(E.tf.rot * 180 / Math.PI); g = ((g + 180) % 360 + 360) % 360 - 180;
+  $('#rgGiro').value = g; $('#vGiro').textContent = g + '°';
+}
+
+$('#rgZoom').oninput = e => { if (!E.tf) return; E.tf.s = E.s0 * e.target.value / 100; sincronizarControles(); desenharEditor(); };
+$('#rgGiro').oninput = e => { if (!E.tf) return; E.tf.rot = e.target.value * Math.PI / 180; sincronizarControles(); desenharEditor(); };
+$('#btCobrir').onclick = () => { if (!E.tf) return; E.tf.s = Motor.escalaCobrir(E.L, E.arte, E.tf.rot); E.tf.x = E.L.caixa.cx; E.tf.y = E.L.caixa.cy; sincronizarControles(); desenharEditor(); };
+$('#btGiro90').onclick = () => { if (!E.tf) return; E.tf.rot = Math.round(E.tf.rot / (Math.PI / 2) + 1) * Math.PI / 2; E.tf.s = Motor.escalaCobrir(E.L, E.arte, E.tf.rot); E.tf.x = E.L.caixa.cx; E.tf.y = E.L.caixa.cy; sincronizarControles(); desenharEditor(); };
+$('#btEspelhar').onclick = () => { if (!E.tf) return; E.tf.flip = !E.tf.flip; desenharEditor(); };
+$('#btCentro').onclick = () => { if (!E.tf) return; E.tf.x = E.L.caixa.cx; E.tf.y = E.L.caixa.cy; desenharEditor(); };
+$('#ckGuias').onchange = desenharEditor;
+$('#btTirarFoto').onclick = () => { E.arte = E.foto = E.alfa = null; E.tf = null; E.pincel = null; marcarPincel(); $('#ajustes').hidden = true; desenharEditor(); };
+
+// ---------------- remover fundo ----------------
+let trabalhador = null;
+$('#btRecortar').onclick = () => {
+  if (!E.fotoBlob) return;
+  const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
+  barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
+  $('#btRecortar').disabled = true;
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280025', { type: 'module' });
+  const fotoAtual = E.foto;
+  trabalhador.onmessage = async ({ data: d }) => {
+    if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
+    else if (d.tipo === 'etapa') { barra.classList.add('anda'); txt.textContent = d.txt; }
+    else if (d.tipo === 'semGpu') localStorageSet('recorteSemGpu', '1');
+    else if (d.tipo === 'erro') { barra.hidden = true; $('#btRecortar').disabled = false; aviso('Não consegui recortar: ' + d.txt); console.error(d.txt); }
+    else if (d.tipo === 'pronto') {
+      $('#btRecortar').disabled = false; barra.hidden = true;
+      if (E.foto !== fotoAtual) return; // trocaram a foto no meio
+      const m = Motor.novoCanvas(d.w, d.h), mc = m.getContext('2d'), id = mc.createImageData(d.w, d.h);
+      for (let i = 0; i < d.w * d.h; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = 255; id.data[i * 4 + 3] = d.alfa[i]; }
+      mc.putImageData(id, 0, 0);
+      const fw = E.foto.naturalWidth, fh = E.foto.naturalHeight;
+      E.alfa = Motor.novoCanvas(fw, fh); E.alfa.getContext('2d').drawImage(m, 0, 0, fw, fh);
+      E.desfazer = [];
+      $('#ckRecorte').checked = true; $('#opcRecorte').hidden = false; $('#btRecortar').hidden = true;
+      if (!E.fundo) { E.fundo = '#ffffff'; painelTexto(); }
+      gerarArte(); desenharEditor();
+      aviso(`Fundo removido em ${(d.ms / 1000).toFixed(1)} s`);
+    }
+  };
+  trabalhador.postMessage({ blob: E.fotoBlob, semGpu: localStorageGet('recorteSemGpu') === '1' });
+};
+
+// monta a imagem final da foto: recorte + borda tipo adesivo + sombra
+function gerarArte(rapido) {
+  if (!E.foto) return;
+  if (!E.alfa || !$('#ckRecorte').checked) { E.arte = E.foto; return; }
+  const fw = E.foto.naturalWidth, fh = E.foto.naturalHeight, lado = Math.max(fw, fh);
+  const corte = Motor.novoCanvas(fw, fh), cc = corte.getContext('2d');
+  cc.drawImage(E.foto, 0, 0); cc.globalCompositeOperation = 'destination-in'; cc.drawImage(E.alfa, 0, 0);
+  const borda = +$('#rgBorda').value * lado / 1000, sombra = $('#ckSombraRecorte').checked;
+  if (rapido || (!borda && !sombra)) { E.arte = corte; return; }
+  const desf = sombra ? lado * 0.02 : 0, pad = Math.ceil(borda + desf * 2.5);
+  const out = Motor.novoCanvas(fw + 2 * pad, fh + 2 * pad), oc = out.getContext('2d');
+  let silhueta = corte;
+  if (borda) {
+    silhueta = Motor.novoCanvas(out.width, out.height);
+    const sc = silhueta.getContext('2d');
+    for (let a = 0; a < 32; a++) sc.drawImage(corte, pad + Math.cos(a / 16 * Math.PI) * borda, pad + Math.sin(a / 16 * Math.PI) * borda);
+    sc.drawImage(corte, pad, pad);
+    sc.globalCompositeOperation = 'source-in'; sc.fillStyle = $('#corBorda').value; sc.fillRect(0, 0, out.width, out.height);
+  }
+  if (sombra) { oc.shadowColor = 'rgba(0,0,0,.35)'; oc.shadowBlur = desf; oc.shadowOffsetY = desf * 0.5; }
+  if (borda) oc.drawImage(silhueta, 0, 0); else oc.drawImage(corte, pad, pad);
+  oc.shadowColor = 'transparent';
+  oc.drawImage(corte, pad, pad);
+  E.arte = out;
+}
+let tArte;
+const refazerArte = () => { gerarArte(true); desenharEditor(); clearTimeout(tArte); tArte = setTimeout(() => { gerarArte(); desenharEditor(); }, 200); };
+$('#ckRecorte').onchange = () => { gerarArte(); desenharEditor(); };
+$('#rgBorda').oninput = refazerArte;
+$('#corBorda').oninput = refazerArte;
+$('#ckSombraRecorte').onchange = () => { gerarArte(); desenharEditor(); };
+
+// pincel de retoque
+function marcarPincel() {
+  document.querySelectorAll('[data-pincel]').forEach(b => b.classList.toggle('ativo', b.dataset.pincel === E.pincel));
+  cv.classList.toggle('pincel', !!E.pincel);
+  if (!E.pincel) E.cursorPincel = null;
+}
+document.querySelectorAll('[data-pincel]').forEach(b => b.onclick = () => { E.pincel = E.pincel === b.dataset.pincel ? null : b.dataset.pincel; marcarPincel(); desenharEditor(); });
+$('#btDesfazer').onclick = () => {
+  const ant = E.desfazer.pop(); if (!ant) return aviso('Nada para desfazer');
+  const c = E.alfa.getContext('2d'); c.globalCompositeOperation = 'copy'; c.drawImage(ant, 0, 0); c.globalCompositeOperation = 'source-over';
+  gerarArte(); desenharEditor();
+};
+function pontoNaFoto(p) {
+  const tf = E.tf, dx = p.x - tf.x, dy = p.y - tf.y, r = -tf.rot;
+  let lx = dx * Math.cos(r) - dy * Math.sin(r), ly = dx * Math.sin(r) + dy * Math.cos(r);
+  lx /= tf.s * (tf.flip ? -1 : 1); ly /= tf.s;
+  return { x: lx + E.foto.naturalWidth / 2, y: ly + E.foto.naturalHeight / 2 };
+}
+const raioPincelBase = () => +$('#rgPincel').value / 2 * (cv.width / cv.getBoundingClientRect().width);
+function pincelar(p, inicio) {
+  if (inicio) {
+    const copia = Motor.novoCanvas(E.alfa.width, E.alfa.height); copia.getContext('2d').drawImage(E.alfa, 0, 0);
+    E.desfazer.push(copia); if (E.desfazer.length > 15) E.desfazer.shift();
+  }
+  const q = pontoNaFoto(p), r = raioPincelBase() / E.tf.s;
+  const c = E.alfa.getContext('2d');
+  const g = c.createRadialGradient(q.x, q.y, r * 0.6, q.x, q.y, r);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.globalCompositeOperation = E.pincel === 'apagar' ? 'destination-out' : 'source-over';
+  c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, r, 0, Math.PI * 2); c.fill();
+  c.globalCompositeOperation = 'source-over';
+  gerarArte(true);
+}
+
+// arrastar / pinça / roda — mexe no texto tocado ou, fora dele, na foto
+{
+  const ponteiros = new Map(); let ini = null, alvo = null, ultimo = null;
+  const textoSel = () => E.textos.find(t => t.id === E.sel);
+  const estado = () => {
+    const ps = [...ponteiros.values()];
+    if (ps.length >= 2) { const [a, b] = ps; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x) }; }
+    return { x: ps[0].x, y: ps[0].y };
+  };
+  const reiniciar = () => {
+    if (!ponteiros.size) { ini = null; return; }
+    const t = alvo === 'texto' ? textoSel() : null;
+    ini = { ...estado(), tf: E.tf && { ...E.tf }, t: t && { x: t.x, y: t.y, tam: t.tam, rot: t.rot || 0 } };
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (!E.L) return;
+    const p = pontoCanvas(cv, e);
+    if (!ponteiros.size && E.pincel && E.alfa && E.tf && $('#ckRecorte').checked) {
+      alvo = 'pincel'; ultimo = p; cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, p);
+      pincelar(p, true); desenharEditor(); return;
+    }
+    if (!ponteiros.size) {
+      const t = [...E.textos].reverse().find(t => t.txt && Motor.acertaTexto(t, p.x, p.y));
+      if (t) { alvo = 'texto'; if (E.sel !== t.id) { E.sel = t.id; painelTexto(); } }
+      else if (E.tf) alvo = 'foto';
+      else { alvo = null; if (E.sel) { E.sel = null; painelTexto(); desenharEditor(); } return; }
+    }
+    cv.setPointerCapture(e.pointerId); ponteiros.set(e.pointerId, p); reiniciar(); cv.classList.add('arrastando');
+  });
+  cv.addEventListener('pointermove', e => {
+    if (E.pincel && E.alfa && $('#ckRecorte').checked) {
+      const p = pontoCanvas(cv, e);
+      E.cursorPincel = { x: p.x, y: p.y, r: raioPincelBase() };
+      if (alvo === 'pincel' && ponteiros.has(e.pointerId)) {
+        // preenche o caminho entre um evento e outro para o traço sair contínuo
+        const dist = Math.hypot(p.x - ultimo.x, p.y - ultimo.y), passo = Math.max(1, raioPincelBase() / 3);
+        for (let d = passo; d < dist; d += passo) pincelar({ x: ultimo.x + (p.x - ultimo.x) * d / dist, y: ultimo.y + (p.y - ultimo.y) * d / dist });
+        pincelar(p); ultimo = p;
+      }
+      desenharEditor(); return;
+    }
+    if (!ponteiros.has(e.pointerId) || !ini) return;
+    ponteiros.set(e.pointerId, pontoCanvas(cv, e));
+    const s = estado(), dx = s.x - ini.x, dy = s.y - ini.y, pinca = s.d && ini.d;
+    if (alvo === 'texto' && ini.t) {
+      const t = textoSel(); if (!t) return;
+      t.x = ini.t.x + dx; t.y = ini.t.y + dy;
+      // gruda no centro da capinha
+      E.guiaCentro = Math.abs(t.x - E.L.caixa.cx) < E.L.caixa.w * 0.015;
+      if (E.guiaCentro) t.x = E.L.caixa.cx;
+      if (pinca) { t.tam = ini.t.tam * s.d / ini.d; t.rot = ini.t.rot + (s.ang - ini.ang); }
+      controlesTexto();
+    } else if (alvo === 'foto' && ini.tf) {
+      E.tf.x = ini.tf.x + dx; E.tf.y = ini.tf.y + dy;
+      if (pinca) { E.tf.s = ini.tf.s * s.d / ini.d; E.tf.rot = ini.tf.rot + (s.ang - ini.ang); }
+      sincronizarControles();
+    }
+    desenharEditor();
+  });
+  cv.addEventListener('pointerleave', () => { if (E.cursorPincel) { E.cursorPincel = null; desenharEditor(); } });
+  const solta = e => {
+    ponteiros.delete(e.pointerId);
+    if (alvo === 'pincel') { alvo = null; gerarArte(); desenharEditor(); if (!ponteiros.size) return; }
+    reiniciar();
+    if (!ponteiros.size) { cv.classList.remove('arrastando'); if (E.guiaCentro) { E.guiaCentro = false; desenharEditor(); } }
+  };
+  cv.addEventListener('pointerup', solta); cv.addEventListener('pointercancel', solta);
+  cv.addEventListener('wheel', e => {
+    if (!E.L) return;
+    const p = pontoCanvas(cv, e), f = Math.exp(-e.deltaY * 0.0015);
+    const t = textoSel();
+    if (t && Motor.acertaTexto(t, p.x, p.y)) { e.preventDefault(); t.tam *= f; controlesTexto(); desenharEditor(); return; }
+    if (!E.tf) return; e.preventDefault();
+    E.tf.x = p.x + (E.tf.x - p.x) * f; E.tf.y = p.y + (E.tf.y - p.y) * f; E.tf.s *= f;
+    sincronizarControles(); desenharEditor();
+  }, { passive: false });
+  document.addEventListener('keydown', e => {
+    const t = textoSel();
+    if (!t || $('#tela-editor').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const passo = e.shiftKey ? 10 : 2;
+    const mov = { ArrowLeft: [-passo, 0], ArrowRight: [passo, 0], ArrowUp: [0, -passo], ArrowDown: [0, passo] }[e.key];
+    if (mov) { e.preventDefault(); t.x += mov[0]; t.y += mov[1]; desenharEditor(); }
+    else if (e.key === 'Delete') { removerTexto(); }
+  });
+}
+
+// ---------------- texto ----------------
+const FONTES = [
+  ['Montserrat', 800, 'Montserrat Negrito'], ['Great Vibes', 400, 'Great Vibes (cursiva)'], ['Dancing Script', 700, 'Dancing Script (cursiva)'],
+  ['Pacifico', 400, 'Pacifico'], ['Sacramento', 400, 'Sacramento (fina)'], ['Allura', 400, 'Allura (elegante)'], ['Satisfy', 400, 'Satisfy'],
+  ['Lobster', 400, 'Lobster'], ['Playfair Display', 700, 'Playfair Itálico'], ['Cinzel', 700, 'Cinzel (clássica)'],
+  ['Bebas Neue', 400, 'Bebas Neue'], ['Anton', 400, 'Anton'], ['Bungee', 400, 'Bungee'], ['Fredoka', 600, 'Fredoka (redonda)'],
+  ['Baloo 2', 800, 'Baloo (infantil)'], ['Caveat', 700, 'Caveat (à mão)'], ['Amatic SC', 700, 'Amatic'], ['Permanent Marker', 400, 'Marcador'],
+];
+const CORES_TEXTO = ['#ffffff', '#111111', '#d81b7a', '#c9a227', '#f4a6c1', '#1f3a93', '#e53935', '#2e7d32', '#7b1fa2', '#ff8a00'];
+const CORES_FUNDO = [null, '#ffffff', '#111111', '#f8d7e3', '#e6dcf5', '#d6e9fb', '#d4f1e4', '#f3e9dc', '#fff3b0', '#d81b7a',
+  'g:#ff9a9e,#fad0c4', 'g:#a18cd1,#fbc2eb', 'g:#fbc2eb,#a6c1ee', 'g:#84fab0,#8fd3f4', 'g:#f6d365,#fda085', 'g:#d81b7a,#3a7bff', 'g:#30cfd0,#330867', 'g:#434343,#111111'];
+const corCss = c => c && c.startsWith('g:') ? `linear-gradient(160deg,${c.slice(2)})` : c;
+
+$('#selFonte').innerHTML = FONTES.map(([f, p, n], i) => `<option value="${i}" style="font-family:'${f}';font-weight:${p}">${n}</option>`).join('');
+
+function paleta(box, cores, atual, aoEscolher, personalizada = true) {
+  box.innerHTML = '';
+  for (const c of cores) {
+    const b = document.createElement('button'); b.className = 'cor' + (c ? '' : ' nenhum') + (c === atual ? ' sel' : '');
+    b.title = c ? (c.startsWith('g:') ? 'Degradê' : c) : 'Sem fundo'; if (c) b.style.background = corCss(c);
+    b.onclick = () => aoEscolher(c); box.appendChild(b);
+  }
+  if (personalizada) {
+    const i = document.createElement('input'); i.type = 'color'; i.title = 'Outra cor';
+    i.value = atual && !cores.includes(atual) && !atual.startsWith('g:') ? atual : '#888888';
+    i.oninput = () => aoEscolher(i.value); box.appendChild(i);
+  }
+}
+const textoAtual = () => E.textos.find(t => t.id === E.sel);
+const mmPorPx = () => E.L ? E.L.modelo.w / E.L.caixa.w : 0.1;
+
+$('#btAddTexto').onclick = () => {
+  if (!E.L) return aviso('Escolha um modelo primeiro');
+  const ult = textoAtual();
+  const t = {
+    id: 't' + Date.now(), txt: 'Nome', fonte: ult ? ult.fonte : 'Great Vibes', peso: ult ? ult.peso : 400,
+    tam: E.L.caixa.w * 0.16, cor: ult ? ult.cor : '#ffffff', contorno: 0, corContorno: '#111111', sombra: true, esp: 0, rot: 0,
+    x: E.L.caixa.cx, y: E.L.caixa.y + E.L.caixa.h * 0.72,
+  };
+  E.textos.push(t); E.sel = t.id; painelTexto(); desenharEditor();
+  const tx = $('#txTexto'); tx.focus(); tx.select();
+};
+
+function painelTexto() {
+  const box = $('#chipsTexto'); box.innerHTML = '';
+  for (const t of E.textos) {
+    const b = document.createElement('button'); b.className = 'chip' + (t.id === E.sel ? ' sel' : '');
+    b.textContent = (t.txt || '(vazio)').replace(/\n/g, ' '); b.style.fontFamily = `'${t.fonte}'`;
+    b.onclick = () => { E.sel = E.sel === t.id ? null : t.id; painelTexto(); desenharEditor(); };
+    box.appendChild(b);
+  }
+  const t = textoAtual();
+  $('#edTexto').hidden = !t;
+  paleta($('#coresFundo'), CORES_FUNDO, E.fundo, c => { E.fundo = c; painelTexto(); desenharEditor(); });
+  if (!t) return;
+  $('#txTexto').value = t.txt;
+  $('#selFonte').value = FONTES.findIndex(f => f[0] === t.fonte);
+  $('#selFonte').style.fontFamily = `'${t.fonte}'`;
+  $('#rgContorno').value = t.contorno; $('#corContorno').value = t.corContorno;
+  $('#ckSombraTexto').checked = !!t.sombra;
+  paleta($('#coresTexto'), CORES_TEXTO, t.cor, c => { t.cor = c; painelTexto(); desenharEditor(); });
+  controlesTexto();
+}
+function controlesTexto() {
+  const t = textoAtual(); if (!t || !E.L) return;
+  const pct = t.tam / E.L.caixa.w * 100;
+  $('#rgTam').value = pct; $('#vTam').textContent = (t.tam * mmPorPx()).toFixed(0) + ' mm';
+  $('#rgEsp').value = t.esp; $('#vEsp').textContent = t.esp;
+  let g = Math.round((t.rot || 0) * 180 / Math.PI); g = ((g + 180) % 360 + 360) % 360 - 180;
+  $('#rgGiroTexto').value = g; $('#vGiroTexto').textContent = g + '°';
+}
+function mudarTexto(fn) { const t = textoAtual(); if (!t) return; fn(t); controlesTexto(); desenharEditor(); }
+$('#txTexto').oninput = e => { mudarTexto(t => t.txt = e.target.value); const c = $('#chipsTexto .chip.sel'); if (c) c.textContent = e.target.value.replace(/\n/g, ' ') || '(vazio)'; };
+$('#selFonte').onchange = async e => {
+  const [f, p] = FONTES[e.target.value];
+  await document.fonts.load(`${p} 40px "${f}"`).catch(() => { });
+  mudarTexto(t => { t.fonte = f; t.peso = p; }); painelTexto();
+};
+$('#rgTam').oninput = e => mudarTexto(t => t.tam = E.L.caixa.w * e.target.value / 100);
+$('#rgContorno').oninput = e => mudarTexto(t => t.contorno = +e.target.value);
+$('#corContorno').oninput = e => mudarTexto(t => { t.corContorno = e.target.value; if (!t.contorno) { t.contorno = 6; $('#rgContorno').value = 6; } });
+$('#rgEsp').oninput = e => mudarTexto(t => t.esp = +e.target.value);
+$('#rgGiroTexto').oninput = e => mudarTexto(t => t.rot = e.target.value * Math.PI / 180);
+$('#ckSombraTexto').onchange = e => mudarTexto(t => t.sombra = e.target.checked);
+$('#btCentroTexto').onclick = () => mudarTexto(t => t.x = E.L.caixa.cx);
+$('#btDuplicar').onclick = () => {
+  const t = textoAtual(); if (!t) return;
+  const n = { ...t, id: 't' + Date.now(), y: t.y + t.tam * 1.3 };
+  E.textos.push(n); E.sel = n.id; painelTexto(); desenharEditor();
+};
+function removerTexto() {
+  E.textos = E.textos.filter(t => t.id !== E.sel); E.sel = null; painelTexto(); desenharEditor();
+}
+$('#btRemoverTexto').onclick = removerTexto;
+// redesenha quando as fontes terminarem de carregar
+document.fonts.ready.then(() => desenharEditor());
+Promise.all(FONTES.map(([f, p]) => document.fonts.load(`${p} 40px "${f}"`).catch(() => { }))).then(() => desenharEditor());
+
+// ---------------- exportar ----------------
+const nomeArquivo = tipo => `${tipo}-${slug($('#inNome').value || E.arteNome || 'cliente')}-${slug(E.L.modelo.nome)}-${hoje()}.png`;
+$('#btAprov').onclick = async () => {
+  if (!E.L || !Motor.temConteudo(conteudo(false))) return;
+  const c = Motor.novoCanvas(E.L.W, E.L.H);
+  Motor.compor(E.L, c, conteudo(false), false);
+  baixar(await new Promise(ok => c.toBlob(ok, 'image/png')), nomeArquivo('mockup'));
+};
+$('#btImpr').onclick = async () => {
+  if (!E.L || !Motor.temConteudo(conteudo(false))) return;
+  const dpi = E.arte ? Motor.dpiEfetivo(E.L, E.tf) : 999;
+  if (dpi < 110 && !confirm(`A foto vai sair com ${Math.round(dpi)} dpi (borrada). Gerar mesmo assim?`)) return;
+  const c = Motor.impressao(E.L, conteudo(false), { sangria: parseFloat($('#inSangria').value) || 0, espelhar: $('#ckEspelhoImp').checked, marcas: $('#ckMarcas').checked });
+  baixar(await Motor.pngComDpi(c, Motor.DPI), nomeArquivo('impressao'));
+  aviso(`Arquivo ${c.width}×${c.height}px (300 dpi)`);
+};
+
+// ---------------- app instalável e versão nova ----------------
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+let pedidoInstalar = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; $('#btInstalar').hidden = false; });
+$('#btInstalar').onclick = async () => { if (!pedidoInstalar) return; pedidoInstalar.prompt(); await pedidoInstalar.userChoice; pedidoInstalar = null; $('#btInstalar').hidden = true; };
+addEventListener('appinstalled', () => { $('#btInstalar').hidden = true; aviso('App instalado'); });
+
+async function conferirVersao() {
+  if (window.VERSAO === 'dev') return;
+  try {
+    const { v } = await (await fetch('versao.json?x=' + Date.now(), { cache: 'no-store' })).json();
+    if (!v || v === window.VERSAO) return;
+    // sem trabalho aberto: recarrega direto; com trabalho: pergunta antes, para não perder o mockup
+    if (!Motor.temConteudo(conteudo(false)) && !E.arte) { location.reload(); return; }
+    if (document.getElementById('btAtualizar')) return;
+    const b = document.createElement('button'); b.id = 'btAtualizar'; b.className = 'atualizar';
+    b.textContent = 'Versão nova disponível · atualizar (exporte antes o que estiver fazendo)';
+    b.onclick = () => location.reload(); document.body.appendChild(b);
+  } catch { }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
+setInterval(conferirVersao, 20 * 60 * 1000);
+conferirVersao();
+
+// ---------------- início ----------------
+(async () => { await carregarModelos(); await trocarModelo(); })();
