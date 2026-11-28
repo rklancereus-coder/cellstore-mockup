@@ -130,17 +130,100 @@ const Motor = (() => {
     const masc = novoCanvas(W, H), mc = masc.getContext('2d');
     mc.filter = 'blur(0.8px)'; mc.drawImage(bruta, 0, 0); mc.filter = 'none';
     L.mascara = masc;
+    detectarCams(L);
+  }
+
+  // ---------- câmeras: detecção automática do formato exato ----------
+  // Numa capinha branca, a câmera (furo ou bloco) é a área escura dentro da capinha.
+  function detectarCams(L) {
+    const { W, H, m, modelo, caixa } = L, px = L.dados.data, N = W * H;
+    L.camAuto = null; L.camAutoN = 0;
+    if (modelo.camAuto !== false) {
+      // tom do branco da capinha
+      const hist = new Uint32Array(256); let total = 0;
+      const lum = new Uint8Array(N);
+      for (let i = 0; i < N; i++) {
+        const l = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) | 0;
+        lum[i] = l; if (m[i]) { hist[l]++; total++; }
+      }
+      let acc = 0, ref = 230;
+      for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.6) { ref = Math.max(40, v); break; } }
+      const lim = ref * (modelo.camLimiar ?? 0.6);
+      // miolo da capinha (ignora a borda curva, que é naturalmente mais escura)
+      const e = Math.max(3, Math.round(caixa.w * 0.025));
+      const t = novoCanvas(W, H), tc = t.getContext('2d');
+      tc.filter = `blur(${e}px)`; tc.drawImage(L.mascara, 0, 0); tc.filter = 'none';
+      const miolo = tc.getImageData(0, 0, W, H).data;
+      const escuro = new Uint8Array(N);
+      for (let i = 0; i < N; i++) escuro[i] = m[i] && miolo[i * 4 + 3] >= 250 && lum[i] < lim ? 1 : 0;
+      // regiões escuras ligadas; fica com as de tamanho de câmera na metade de cima
+      const visto = new Uint8Array(N), fila = new Int32Array(N), out = new Uint8Array(N);
+      const areaMin = caixa.w * caixa.h * 0.0008, areaMax = caixa.w * caixa.h * 0.35;
+      for (let s = 0; s < N; s++) {
+        if (!escuro[s] || visto[s]) continue;
+        let ini = 0, fim = 0, bx0 = W, by0 = H, bx1 = 0, by1 = 0;
+        visto[s] = 1; fila[fim++] = s;
+        while (ini < fim) {
+          const i = fila[ini++], x = i % W, y = (i / W) | 0;
+          if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+          for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W])
+            if (j >= 0 && j < N && escuro[j] && !visto[j]) { visto[j] = 1; fila[fim++] = j; }
+        }
+        const cy = (by0 + by1) / 2;
+        if (fim < areaMin || fim > areaMax || cy > caixa.y + caixa.h * 0.6) continue;
+        // marca a região e fecha os buracos dela (reflexos das lentes)
+        const comp = new Uint8Array((bx1 - bx0 + 3) * (by1 - by0 + 3)), cw = bx1 - bx0 + 3, ch = by1 - by0 + 3;
+        for (let k = 0; k < fim; k++) { const i = fila[k]; comp[((i / W | 0) - by0 + 1) * cw + (i % W) - bx0 + 1] = 1; }
+        const fora = new Uint8Array(cw * ch), f2 = new Int32Array(cw * ch); let a = 0, b = 0;
+        fora[0] = 1; f2[b++] = 0;
+        while (a < b) {
+          const i = f2[a++], x = i % cw;
+          for (const j of [x > 0 ? i - 1 : -1, x < cw - 1 ? i + 1 : -1, i - cw, i + cw])
+            if (j >= 0 && j < cw * ch && !comp[j] && !fora[j]) { fora[j] = 1; f2[b++] = j; }
+        }
+        for (let y = 1; y < ch - 1; y++) for (let x = 1; x < cw - 1; x++)
+          if (!fora[y * cw + x]) out[(y - 1 + by0) * W + (x - 1 + bx0)] = 1;
+        L.camAutoN++;
+      }
+      if (L.camAutoN) L.camAuto = out;
+    }
     recalcularLuz(L);
+  }
+
+  // junta câmeras detectadas + retângulos desenhados numa máscara só (com folga) e o contorno dela
+  function montarCams(L) {
+    const { W, H, modelo, caixa } = L;
+    const base = novoCanvas(W, H), bc = base.getContext('2d');
+    if (L.camAuto) {
+      const id = bc.createImageData(W, H);
+      for (let i = 0; i < W * H; i++) id.data[i * 4 + 3] = L.camAuto[i] ? 255 : 0;
+      bc.putImageData(id, 0, 0);
+    }
+    bc.fillStyle = '#000'; caminhoCams(bc, modelo.cams || [], W, H, modelo.raio ?? 22); bc.fill();
+    const folga = (modelo.camFolga ?? 6) * caixa.w / 1000;
+    const masc = novoCanvas(W, H), mc = masc.getContext('2d');
+    mc.filter = 'blur(0.7px)';
+    if (folga > 0.5) for (let k = 0; k < 16; k++) mc.drawImage(base, Math.cos(k * Math.PI / 8) * folga, Math.sin(k * Math.PI / 8) * folga);
+    mc.drawImage(base, 0, 0); mc.filter = 'none';
+    L.camMasc = masc;
+    // contorno (para guia na tela e marcas da impressão)
+    const lw = Math.max(2, W / 400);
+    const er = novoCanvas(W, H), ec = er.getContext('2d');
+    ec.drawImage(masc, 0, 0); ec.globalCompositeOperation = 'destination-in';
+    for (let k = 0; k < 8; k++) ec.drawImage(masc, Math.cos(k * Math.PI / 4) * lw, Math.sin(k * Math.PI / 4) * lw);
+    const borda = novoCanvas(W, H), oc = borda.getContext('2d');
+    oc.drawImage(masc, 0, 0); oc.globalCompositeOperation = 'destination-out'; oc.drawImage(er, 0, 0);
+    oc.globalCompositeOperation = 'source-in'; oc.fillStyle = '#d81b7a'; oc.fillRect(0, 0, W, H);
+    L.camBorda = borda;
+    L.temCam = !!L.camAuto || (modelo.cams || []).length > 0;
   }
 
   // sombra (multiplicar) e brilho (clarear) tirados da própria foto
   function recalcularLuz(L) {
     const { W, H, modelo, m } = L, px = L.dados.data;
-    const cams = modelo.cams || [];
+    montarCams(L);
     // pixels das câmeras não entram na conta
-    const cm = novoCanvas(W, H), cc = cm.getContext('2d');
-    cc.fillStyle = '#000'; caminhoCams(cc, cams, W, H, modelo.raio ?? 22); cc.fill();
-    const camPx = cc.getImageData(0, 0, W, H).data;
+    const camPx = L.camMasc.getContext('2d').getImageData(0, 0, W, H).data;
     const lum = new Float32Array(W * H);
     const hist = new Uint32Array(256); let total = 0;
     for (let i = 0; i < W * H; i++) {
@@ -248,8 +331,7 @@ const Motor = (() => {
       a.globalCompositeOperation = 'source-over'; a.clearRect(0, 0, W, H);
       desenharConteudo(a, L, c);
       a.globalCompositeOperation = 'destination-in'; a.drawImage(L.mascara, 0, 0);
-      a.globalCompositeOperation = 'destination-out';
-      caminhoCams(a, modelo.cams || [], W, H, modelo.raio ?? 22); a.fill();
+      a.globalCompositeOperation = 'destination-out'; a.drawImage(L.camMasc, 0, 0);
       b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, W, H); b.drawImage(L.tmpA, 0, 0);
       a.globalCompositeOperation = 'multiply'; a.drawImage(L.sombra, 0, 0);
       a.globalCompositeOperation = 'destination-in'; a.drawImage(L.tmpB, 0, 0);
@@ -258,14 +340,7 @@ const Motor = (() => {
       ctx.drawImage(L.tmpA, 0, 0);
     }
     const lw = Math.max(2, W / 400);
-    if (guias && (modelo.cams || []).length) {
-      ctx.save();
-      ctx.lineWidth = lw;
-      ctx.setLineDash([lw * 4, lw * 3]);
-      ctx.strokeStyle = '#d81b7a';
-      caminhoCams(ctx, modelo.cams, W, H, modelo.raio ?? 22); ctx.stroke();
-      ctx.restore();
-    }
+    if (guias && L.temCam) ctx.drawImage(L.camBorda, 0, 0);
     // texto selecionado e guia de centro (só na tela, nunca no arquivo)
     const sel = c && c.sel && (c.textos || []).find(t => t.id === c.sel);
     if (sel) {
@@ -313,7 +388,7 @@ const Motor = (() => {
     if (op.marcas) {
       ctx.lineWidth = 2 / k; ctx.strokeStyle = '#d81b7a';
       ctx.strokeRect(caixa.x, caixa.y, caixa.w, caixa.h);
-      caminhoCams(ctx, modelo.cams || [], L.W, L.H, modelo.raio ?? 22); ctx.stroke();
+      ctx.drawImage(L.camBorda, 0, 0);
     }
     ctx.restore();
     return c;
@@ -336,5 +411,5 @@ const Motor = (() => {
     return new Blob([out], { type: 'image/png' });
   }
 
-  return { medirTexto, acertaTexto, temConteudo, preparar, recalcularMascara, recalcularLuz, compor, escalaCobrir, dpiEfetivo, impressao, pngComDpi, carregarImagem, caminhoCams, novoCanvas, DPI };
+  return { medirTexto, acertaTexto, temConteudo, preparar, recalcularMascara, detectarCams, recalcularLuz, compor, escalaCobrir, dpiEfetivo, impressao, pngComDpi, carregarImagem, caminhoCams, novoCanvas, DPI };
 })();

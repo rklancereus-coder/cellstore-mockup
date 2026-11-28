@@ -37,7 +37,7 @@ async function criarDemo() {
   try {
     const blob = await (await fetch('demo/capinha-demo.jpg')).blob();
     const m = { id: 'demo', nome: 'Demonstração (apagar depois)', w: 71.6, h: 147.6, base: blob, limiar: 40,
-      cams: [{ x: 0.26, y: 0.14, w: 0.23, h: 0.1533 }], raio: 24, sombra: 0.85, brilho: 0.5, criado: Date.now() };
+      cams: [], raio: 24, sombra: 0.85, brilho: 0.5, criado: Date.now() };
     await DB.salvar(m); modelos = [m];
   } catch (e) { console.warn('sem demo', e); }
 }
@@ -65,7 +65,7 @@ function listarModelos() {
   box.innerHTML = '';
   for (const m of modelos) {
     const d = document.createElement('div'); d.className = 'cartao';
-    d.innerHTML = `<img alt=""><b></b><small>${m.w} × ${m.h} mm · ${(m.cams || []).length} câmera(s)</small>
+    d.innerHTML = `<img alt=""><b></b><small>${m.w} × ${m.h} mm · ${m.camAuto === false ? (m.cams || []).length + ' câmera(s)' : 'câmera automática'}</small>
       <div class="acoes"><button class="btn" data-a="editar">Editar</button><button class="btn perigo" data-a="apagar">Apagar</button></div>`;
     d.querySelector('b').textContent = m.nome;
     d.querySelector('img').src = URL.createObjectURL(m.base);
@@ -106,9 +106,11 @@ function abrirCadastro(m) {
   C.m.base = m ? m.base : null; C.L = null;
   $('.lista-modelos').hidden = true; $('#cadastro').hidden = false;
   $('#cadNome').value = C.m.nome; $('#cadW').value = C.m.w; $('#cadH').value = C.m.h;
-  for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100]])
+  C.m.camAuto = C.m.camAuto !== false; C.m.camLimiar = C.m.camLimiar ?? 0.6; C.m.camFolga = C.m.camFolga ?? 6;
+  for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100], ['#cadCamLimiar', 'camLimiar', 100], ['#cadCamFolga', 'camFolga', 1]])
     $(id).value = Math.round(C.m[campo] * mult);
-  atualizarRotulosCad(); listarCams();
+  $('#cadCamAuto').checked = C.m.camAuto;
+  atualizarRotulosCad(); listarCams(); infoCams();
   if (C.m.base) prepararCad(); else desenharCad();
 }
 function fecharCadastro() { $('#cadastro').hidden = true; $('.lista-modelos').hidden = false; C.L = null; }
@@ -116,8 +118,24 @@ function fecharCadastro() { $('#cadastro').hidden = true; $('.lista-modelos').hi
 $('#inBase').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { C.m.base = f; prepararCad(); } };
 async function prepararCad() {
   try { C.L = await Motor.preparar(C.m); } catch (e) { aviso(e.message); return; }
-  conferirProporcao(); desenharCad();
+  conferirProporcao(); infoCams(); desenharCad();
 }
+function infoCams() {
+  $('#ctrlCamAuto').hidden = !C.m.camAuto;
+  const i = $('#infoCamAuto'); i.className = 'ajuda';
+  if (!C.m.camAuto) { i.textContent = 'Desligado: marque as câmeras desenhando retângulos.'; return; }
+  if (!C.L) { i.textContent = 'As câmeras serão encontradas quando você escolher a foto.'; return; }
+  const n = C.L.camAutoN;
+  if (n) i.textContent = `✓ ${n} área(s) de câmera encontrada(s), contornadas em rosa na foto.`;
+  else { i.className = 'ajuda alerta'; i.textContent = 'Nenhuma câmera encontrada. Aumente “Escuro” ou desenhe um retângulo.'; }
+}
+let tCam;
+$('#cadCamAuto').onchange = e => { C.m.camAuto = e.target.checked; if (C.L) { C.L.modelo = C.m; Motor.detectarCams(C.L); } infoCams(); desenharCad(); };
+$('#cadCamLimiar').oninput = e => {
+  C.m.camLimiar = e.target.value / 100; atualizarRotulosCad();
+  clearTimeout(tCam); tCam = setTimeout(() => { if (C.L) { C.L.modelo = C.m; Motor.detectarCams(C.L); infoCams(); desenharCad(); } }, 120);
+};
+$('#cadCamFolga').oninput = e => { C.m.camFolga = +e.target.value; atualizarRotulosCad(); clearTimeout(tCam); tCam = setTimeout(luzCad, 60); };
 $('#cadNome').oninput = e => {
   C.m.nome = e.target.value.trim();
   const s = SUGESTOES[C.m.nome];
@@ -144,14 +162,16 @@ function luzCad() { if (C.L) { C.L.modelo = C.m; Motor.recalcularLuz(C.L); } des
 function atualizarRotulosCad() {
   $('#vLimiar').textContent = C.m.limiar; $('#vRaio').textContent = C.m.raio + '%';
   $('#vSombra').textContent = Math.round(C.m.sombra * 100) + '%'; $('#vBrilho').textContent = Math.round(C.m.brilho * 100) + '%';
+  $('#vCamLimiar').textContent = Math.round((C.m.camLimiar ?? 0.6) * 100) + '%'; $('#vCamFolga').textContent = C.m.camFolga ?? 6;
 }
 function listarCams() {
   const box = $('#listaCams');
-  if (!C.m.cams.length) { box.innerHTML = '<span class="vaz">Nenhuma marcada. Desenhe sobre a foto.</span>'; return; }
+  $('#linhaRaio').hidden = !C.m.cams.length;
+  if (!C.m.cams.length) { box.innerHTML = ''; return; }
   box.innerHTML = '';
   C.m.cams.forEach((c, i) => {
     const d = document.createElement('div'); d.className = 'item';
-    d.innerHTML = `<span>Câmera ${i + 1}</span><button title="Remover">✕</button>`;
+    d.innerHTML = `<span>Área extra ${i + 1}</span><button title="Remover">✕</button>`;
     d.querySelector('button').onclick = () => { C.m.cams.splice(i, 1); listarCams(); luzCad(); };
     box.appendChild(d);
   });
@@ -211,7 +231,7 @@ $('#btSalvar').onclick = async () => {
   if (!m.base) return aviso('Escolha a foto da capinha lisa');
   if (!m.nome) return aviso('Dê um nome ao modelo');
   if (!(m.w > 20 && m.h > 40)) return aviso('Preencha a largura e a altura em mm');
-  if (!m.cams.length && !confirm('Nenhuma câmera marcada. Salvar assim mesmo?')) return;
+  if (C.L && !C.L.temCam && !confirm('Nenhuma câmera marcada. Salvar assim mesmo?')) return;
   if (!(m.base instanceof Blob)) return aviso('Foto inválida');
   m.criado = m.criado || Date.now();
   await DB.salvar(m); cacheCamadas.delete(m.id);
@@ -325,7 +345,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280025', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280039', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
