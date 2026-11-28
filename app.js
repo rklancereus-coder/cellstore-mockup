@@ -354,8 +354,8 @@ function encaixar() {
 async function abrirFoto(arquivo) {
   if (!arquivo || !arquivo.type.startsWith('image/')) return aviso('Isso não é uma imagem');
   try { E.foto = await Motor.carregarImagem(arquivo); } catch (e) { return aviso(e.message); }
-  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null; E.antesIA = null; E.somentePrevia = false;
-  $('#btDesfazerIA').hidden = true; $('#barraIA').hidden = true;
+  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null; E.antesIA = null; E.somentePrevia = false; E.antesAmpliar = null;
+  $('#btDesfazerIA').hidden = true; $('#barraIA').hidden = true; $('#btVoltarAmpliar').hidden = true;
   $('#opcRecorte').hidden = true; $('#btRecortar').hidden = false; $('#barraRecorte').hidden = true; marcarPincel();
   E.arteNome = (arquivo.name || '').replace(/\.[^.]+$/, '');
   E.tf = null;
@@ -412,9 +412,53 @@ function atualizarQualidade() {
   else if (dpi < 170) { cls = 'meio'; txt = 'Aceitável, pode perder nitidez'; }
   else if (dpi < 240) txt = 'Boa para imprimir';
   box.hidden = false; box.className = 'qual ' + cls;
+  // oferece a ampliação quando a foto está abaixo do ideal (e ainda cabe na memória do navegador)
+  const lado = Math.max(E.foto.naturalWidth, E.foto.naturalHeight);
+  $('#btAmpliar').hidden = !(dpi < 240 && lado <= 1500 && !E.antesAmpliar && $('#barraAmpliar').hidden);
   $('#qualTxt').textContent = txt;
   $('#qualDpi').textContent = `${dpi} dpi no tamanho real · foto de ${E.foto.naturalWidth}×${E.foto.naturalHeight}px`;
 }
+
+// ---------------- melhorar resolução (IA no navegador) ----------------
+let trabAmpliar = null;
+$('#btAmpliar').onclick = () => {
+  if (!E.foto || !E.tf) return;
+  const fw = E.foto.naturalWidth, fh = E.foto.naturalHeight;
+  const c = Motor.novoCanvas(fw, fh), x = c.getContext('2d'); x.drawImage(E.foto, 0, 0);
+  const rgba = x.getImageData(0, 0, fw, fh).data;
+  const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
+  barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611281642', { type: 'module' });
+  const fotoAtual = E.foto, tfAtual = { ...E.tf };
+  trabAmpliar.onmessage = async ({ data: d }) => {
+    if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
+    if (d.tipo === 'etapa') { barra.classList.add('anda'); txt.textContent = d.txt; return; }
+    if (d.tipo === 'bloco') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Melhorando (${d.modo}) ${d.pct}% · falta ~${d.falta < 60 ? d.falta + ' s' : Math.round(d.falta / 60) + ' min'}`; return; }
+    if (d.tipo === 'semGpu') { localStorageSet('ampliarSemGpu', '1'); return; }
+    barra.hidden = true;
+    if (d.tipo === 'erro') { aviso('Não consegui melhorar a foto: ' + d.txt); console.error(d.txt); desenharEditor(); return; }
+    if (E.foto !== fotoAtual) return;
+    // a foto ampliada entra no lugar, no mesmo tamanho e posição na capinha
+    const out = Motor.novoCanvas(d.w, d.h); out.getContext('2d').putImageData(new ImageData(d.rgba, d.w, d.h), 0, 0);
+    const blob = await new Promise(ok => out.toBlob(ok, 'image/jpeg', 0.95));
+    E.antesAmpliar = { foto: E.foto, blob: E.fotoBlob, tf: tfAtual, alfa: E.alfa };
+    const f = d.w / fotoAtual.naturalWidth;
+    E.foto = await Motor.carregarImagem(blob); E.fotoBlob = blob; E.alfa = null;
+    $('#opcRecorte').hidden = true; $('#btRecortar').hidden = false;
+    E.arte = E.foto; E.tf = { ...tfAtual, s: tfAtual.s / f }; E.s0 = E.s0 / f;
+    $('#btVoltarAmpliar').hidden = false;
+    sincronizarControles(); desenharEditor();
+    aviso(`Foto melhorada (${d.w}×${d.h}px) em ${Math.round(d.ms / 1000)} s`);
+  };
+  trabAmpliar.postMessage({ rgba: new Uint8ClampedArray(rgba), w: fw, h: fh, semGpu: localStorageGet('ampliarSemGpu') === '1' });
+};
+$('#btVoltarAmpliar').onclick = () => {
+  const a = E.antesAmpliar; if (!a) return;
+  const f = E.foto.naturalWidth / a.foto.naturalWidth;
+  E.foto = a.foto; E.fotoBlob = a.blob; E.alfa = a.alfa; E.arte = E.foto; E.tf = a.tf; E.s0 = E.s0 * f; E.antesAmpliar = null;
+  $('#opcRecorte').hidden = !E.alfa; $('#btRecortar').hidden = !!E.alfa; gerarArte();
+  $('#btVoltarAmpliar').hidden = true; sincronizarControles(); desenharEditor();
+};
 
 function sincronizarControles() {
   if (!E.tf) return;
@@ -499,7 +543,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281632', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281642', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -578,7 +622,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281632', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281642', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
