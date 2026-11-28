@@ -127,11 +127,12 @@ function recalcCams() { C.L.ignorarFixa = true; C.m.camFixa = null; Motor.detect
 function infoCams() {
   $('#ctrlCamAuto').hidden = !C.m.camAuto;
   const i = $('#infoCamAuto'); i.className = 'ajuda';
-  if (!C.m.camAuto) { i.textContent = 'Desligado: marque as câmeras desenhando retângulos.'; return; }
+  if (!C.m.camAuto && C.m.camBloco !== true) { i.textContent = 'Desligado: marque as câmeras desenhando retângulos.'; return; }
   if (!C.L) { i.textContent = 'As câmeras serão encontradas quando você escolher a foto.'; return; }
   if (C.L.fixa) { i.textContent = '✓ Recorte de câmera salvo deste modelo: não muda sozinho. Mexa nos controles de câmera (ou clique num furo) para recalcular.'; return; }
   const n = C.L.camAutoN;
   const blocos = (C.L.camBlocos || []).length;
+  if (C.m.camBloco === true) { if (blocos) i.textContent = '✓ Bloco único em volta das lentes (flash e sensores dentro). Contorno em rosa na foto.'; else { i.className = 'ajuda alerta'; i.textContent = 'Não achei as lentes para montar o bloco: aumente “Escuro” ou desenhe um retângulo.'; } return; }
   if (n) i.textContent = blocos ? `✓ Bloco de câmera encontrado (${n} lentes): flash e sensores entram no recorte. Contorno em rosa na foto.` : `✓ ${n} área(s) de câmera encontrada(s), contornadas em rosa na foto.`;
   else { i.className = 'ajuda alerta'; i.textContent = 'Nenhuma câmera encontrada. Aumente “Escuro” ou desenhe um retângulo.'; }
 }
@@ -431,7 +432,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281313', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281316', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -510,7 +511,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281313', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281316', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }

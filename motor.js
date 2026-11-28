@@ -142,7 +142,7 @@ const Motor = (() => {
     L.camAuto = null; L.camAutoN = 0; L.camBlocos = []; const partes = [];
     if (L.camFixa && !L.ignorarFixa) { L.camAuto = L.camFixa; L.camAutoN = 1; L.fixa = true; recalcularLuz(L); return; }
     L.fixa = false;
-    if (modelo.camAuto !== false) {
+    if (modelo.camAuto !== false || modelo.camBloco === true) { // o bloco único precisa achar as lentes, mesmo com a detecção desligada
       // tom do branco da capinha
       const hist = new Uint32Array(256); let total = 0;
       const lum = new Uint8Array(N);
@@ -248,6 +248,7 @@ const Motor = (() => {
         const x1 = Math.max(...partes.map(p => p.x1)) + marg, y1 = Math.max(...partes.map(p => p.y1)) + marg;
         L.camBlocos = [{ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }];
       } else L.camBlocos = [];
+      if (modelo.camAuto === false) { L.camAuto = null; L.camAutoN = partes.length; } // detecção desligada: fica só o bloco
     }
     // varinha mágica: furos marcados com um clique no cadastro
     for (const p of modelo.camPontos || []) {
@@ -328,7 +329,7 @@ const Motor = (() => {
     oc.drawImage(masc, 0, 0); oc.globalCompositeOperation = 'destination-out'; oc.drawImage(er, 0, 0);
     oc.globalCompositeOperation = 'source-in'; oc.fillStyle = '#d81b7a'; oc.fillRect(0, 0, W, H);
     L.camBorda = borda;
-    L.temCam = !!L.camAuto || (modelo.cams || []).length > 0;
+    L.temCam = !!L.camAuto || (modelo.cams || []).length > 0 || (L.camBlocos || []).length > 0;
   }
 
   // preenche os buracos (valido=0) puxando a luz das bordas para dentro, em pirâmide (push-pull):
