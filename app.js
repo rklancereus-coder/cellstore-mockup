@@ -405,7 +405,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=dev', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611280057', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
