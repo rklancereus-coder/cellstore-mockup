@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const SUGESTOES = {
   'iPhone 11': [75.7, 150.9], 'iPhone 13': [71.5, 146.7], 'iPhone 15': [71.6, 147.6],
   'iPhone 16 Pro Max': [77.6, 163.0], 'Galaxy A05s': [77.8, 168.0], 'Galaxy A15': [76.8, 160.1],
-  'Galaxy A55': [77.4, 161.1], 'Moto G24': [75.5, 163.5], 'Moto G54': [73.8, 161.6], 'Redmi Note 13': [75.8, 162.2],
+  'Galaxy A55': [77.4, 161.1], 'Moto G24': [75.5, 163.5], 'Moto G54': [73.8, 161.6], 'Moto G85': [73.1, 161.9], 'Redmi Note 13': [75.8, 162.2],
 };
 
 let modelos = [];
@@ -345,7 +345,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280039', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611280042', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
