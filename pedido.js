@@ -185,7 +185,6 @@
   function mostrarEnvio() {
     const ok = !!E.pedido;
     $('#btEnviarCliente').hidden = !ok; $('#opcMensagem').hidden = !ok;
-    $('#guardarPedido').hidden = !(E.pedido && E.pedido.id);
   }
   { const salva = localStorageGet('mensagemCliente'); $('#txMensagem').value = !salva || salva === MSG_ANTIGA ? MSG_PADRAO : salva; }
   $('#txMensagem').oninput = e => localStorageSet('mensagemCliente', e.target.value);
@@ -481,17 +480,6 @@
       return false;
     }
   }
-  $('#btGuardarArte').onclick = async () => {
-    const p = E.pedido; if (!p || !p.id) return;
-    const b = $('#btGuardarArte'); b.disabled = true; await guardarArte(p.id, null, true); b.disabled = false;
-  };
-  $('#inArtePronta').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; const p = E.pedido;
-    if (!f || !p || !p.id) return;
-    if (f.type !== 'image/png') return aviso('Escolha um arquivo PNG (o de 300 dpi)');
-    if (!confirm(`Guardar “${f.name}” como arquivo de impressão do pedido #${p.id}?`)) return;
-    await guardarArte(p.id, f, true);
-  };
 
   // ---------- costura com o Portal: pedido chega pelo link #pedido=ID sem recarregar a página ----------
   window.addEventListener('hashchange', () => {
