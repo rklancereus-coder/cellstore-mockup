@@ -196,3 +196,5 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 
 .silhueta{height:min(74%,560px);width:auto;opacity:.9}
 .silhueta[hidden]{display:none}
+.voltar-portal{margin-left:10px;font-size:12px;font-weight:700;color:#e9e3f5;text-decoration:none;border:1px solid #3a2f55;border-radius:999px;padding:5px 12px}
+.voltar-portal:hover{border-color:var(--mag);color:#fff}

@@ -17,20 +17,31 @@
   // mensagem neutra: serve para capinha com foto, só nome ou estampa
   const MSG_PADRAO = 'Oi, {nome}! Aqui é da Cell Store 😊 Segue a prévia da sua capinha personalizada 👇\n\nPor favor, confira com atenção se está tudo do jeitinho que você pediu. Estando tudo certo, é só responder *OK* que a gente coloca em produção. Se quiser mudar alguma coisa, é só avisar! (Pedido #{pedido})';
   const MSG_ANTIGA = 'Oi, {nome}! Aqui é da Cell Store 😊 Sua capinha personalizada para *{celular}* ficou assim 👇\n\nConfere a foto, o nome e a posição e responde *OK* para a gente produzir. Se quiser mudar algo, é só falar! (Pedido #{pedido})';
-  let usuario = null, depoisDoLogin = null;
+  let usuario = null, depoisDoLogin = null, papel = null;
 
   // ---------- conta ----------
   async function atualizarConta() {
     if (!sb) { $('#btConta').textContent = 'Sem conexão'; return; }
     const { data } = await sb.auth.getSession();
     usuario = data.session ? data.session.user : null;
+    papel = null;
+    if (usuario) {
+      const r = await sb.from('perfis').select('papel').eq('id', usuario.id).maybeSingle();
+      papel = r.data ? r.data.papel : null;
+      if (papel && !['fabrica', 'admin'].includes(papel)) {
+        aviso('Este acesso é de loja: no Estúdio, entre com o acesso da fábrica');
+        $('#btConta').textContent = `${usuario.email.split('@')[0]} (loja) · trocar`;
+        usuario = null; fila = []; desenharFila(); return;
+      }
+    }
     $('#btConta').textContent = usuario ? `${usuario.email.split('@')[0]} · sair` : 'Entrar';
     if (usuario) { ligarTempoReal(); carregarFila(); }
     else { if (canal) { sb.removeChannel(canal); canal = null; } fila = []; vistos = new Set(); desenharFila(); }
   }
   $('#btConta').onclick = async () => {
     if (!sb) return aviso('Não consegui carregar a conexão com o Portal');
-    if (usuario) { if (confirm('Sair do acesso da fábrica?')) { await sb.auth.signOut(); await atualizarConta(); } return; }
+    if (usuario) { if (confirm('Sair do acesso da fábrica? (o Portal também sai, o login é o mesmo)')) { await sb.auth.signOut(); await atualizarConta(); } return; }
+    if (papel && !['fabrica', 'admin'].includes(papel)) { if (confirm('Sair do acesso de loja para entrar com o da fábrica?')) { await sb.auth.signOut(); papel = null; abrirLogin(); } return; }
     abrirLogin();
   };
   function abrirLogin(depois) {
@@ -204,7 +215,7 @@
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
       aviso('Prévia copiada: na conversa, aperte Ctrl+V e envie');
-      if (p.id) marcarEnviado(p.id);
+      if (p.id) { await guardarArte(p.id); marcarEnviado(p.id); }
     } catch (er) {
       console.error(er);
       // sem permissão de copiar: baixa a prévia e abre a conversa mesmo assim
@@ -214,7 +225,7 @@
       } catch { }
       window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
       aviso('Não consegui copiar: a prévia foi baixada, arraste para a conversa');
-      if (p.id) marcarEnviado(p.id);
+      if (p.id) { await guardarArte(p.id); marcarEnviado(p.id); }
     }
     bt.disabled = false;
   };
@@ -440,6 +451,34 @@
       .subscribe();
   }
   setInterval(() => { if (usuario) carregarFila(true); }, 2 * 60 * 1000); // reserva, caso o tempo real caia
+
+  // ---------- arquivo de impressão guardado no pedido (para baixar pelo Portal) ----------
+  // Gera o mesmo PNG 300 dpi do botão "Arquivo de impressão" e guarda em artes/<id>.png. Se reenviar, substitui.
+  async function guardarArte(id) {
+    if (!sb || !usuario || !E.L || !Motor.temConteudo(conteudo(false))) return;
+    if (E.somentePrevia) return; // estampa do catálogo: imprime pelo arquivo original, não por esta prévia
+    try {
+      const c = Motor.impressao(E.L, conteudo(false), { sangria: parseFloat($('#inSangria').value) || 0, espelhar: $('#ckEspelhoImp').checked, marcas: false });
+      const png = await Motor.pngComDpi(c, Motor.DPI), caminho = `${id}.png`;
+      const up = await sb.storage.from('artes').upload(caminho, png, { upsert: true, contentType: 'image/png' });
+      if (up.error) throw up.error;
+      const r = await sb.from('pedidos').update({ arte_path: caminho }).eq('id', id);
+      if (r.error) throw r.error;
+      aviso(`Prévia copiada e arquivo de impressão guardado no pedido #${id}`);
+    } catch (er) {
+      console.error(er);
+      aviso('Atenção: o arquivo de impressão NÃO foi guardado no pedido (baixe pelo botão de 300 dpi)');
+    }
+  }
+
+  // ---------- costura com o Portal: pedido chega pelo link #pedido=ID sem recarregar a página ----------
+  window.addEventListener('hashchange', () => {
+    const q = (location.hash.match(/pedido=(\d+)/) || [])[1];
+    if (!q || (E.pedido && String(E.pedido.id) === q)) return;
+    const trabalho = E.arte || E.textos.some(t => t.txt && t.txt.trim());
+    if (trabalho && !confirm(`Descartar o mockup atual e abrir o pedido #${q}?`)) return;
+    irPara('editor'); $('#inPedido').value = q; buscar(q);
+  });
 
   // trocar de foto/modelo à mão mantém o pedido; "Remover foto" também. Link direto: ?pedido=1234
   atualizarConta().then(async () => {
