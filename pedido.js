@@ -13,6 +13,8 @@
     const { data } = await sb.auth.getSession();
     usuario = data.session ? data.session.user : null;
     $('#btConta').textContent = usuario ? `${usuario.email.split('@')[0]} · sair` : 'Entrar';
+    if (usuario) { ligarTempoReal(); carregarFila(); }
+    else { if (canal) { sb.removeChannel(canal); canal = null; } fila = []; vistos = new Set(); desenharFila(); }
   }
   $('#btConta').onclick = async () => {
     if (!sb) return aviso('Não consegui carregar a conexão com o Portal');
@@ -54,7 +56,7 @@
     if (!usuario) return abrirLogin(() => buscar(id));
     const bt = $('#btBuscar'); bt.disabled = true; bt.textContent = '…';
     try {
-      const { data: p, error } = await sb.from('pedidos').select('*, loja:lojas(nome)').eq('id', id).maybeSingle();
+      const { data: p, error } = await sb.from('pedidos').select('*, loja:lojas!pedidos_loja_id_fkey(nome)').eq('id', id).maybeSingle();
       if (error) throw error;
       if (!p) { aviso(`Pedido #${id} não encontrado (ou sem permissão)`); return; }
       await carregarPedido(p);
@@ -102,6 +104,7 @@
     $('#cartaoPedido').hidden = false;
     $('#cartaoPedido').innerHTML = `<b>#${p.id}</b> · ${esc(p.cliente || 'sem nome')}${p.whats ? ' · ' + esc(p.whats) : ''}<br>
       ${esc(p.celular || '—')} · ${esc(E.tipoPedido)} · ${esc(p.loja ? p.loja.nome : '')}
+      ${p.previa_enviada_em ? `<span class="alerta" style="color:#1f9d55">✓ Prévia já enviada ${tempo(p.previa_enviada_em)}${p.previa_por ? ' por ' + esc(p.previa_por) : ''}</span>` : ''}
       ${alertas.map(a => `<span class="alerta">⚠ ${a}</span>`).join('')}`;
     mostrarEnvio(); desenharEditor();
     aviso(`Pedido #${p.id} carregado`);
@@ -138,6 +141,7 @@
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
       aviso('Prévia copiada: na conversa, aperte Ctrl+V e envie');
+      marcarEnviado(p.id);
     } catch (er) {
       console.error(er);
       // sem permissão de copiar: baixa a prévia e abre a conversa mesmo assim
@@ -147,9 +151,122 @@
       } catch { }
       window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
       aviso('Não consegui copiar: a prévia foi baixada, arraste para a conversa');
+      marcarEnviado(p.id);
     }
     bt.disabled = false;
   };
+
+  // ---------- fila: pedidos recebidos ainda sem prévia enviada ----------
+  // Enquanto o banco não tiver o campo previa_enviada_em, a marcação fica só neste computador.
+  let temCampo = null, fila = [], vistos = new Set(), canal = null, filtro = localStorageGet('filtroFila') || 'fotoNome';
+  const FILTROS = { fotoNome: ['Foto e nome', p => p.pers !== 'catalogo'], foto: ['Só foto', p => p.pers === 'foto'], todos: ['Todos', () => true] };
+  const enviadosLocal = () => { try { return new Set(JSON.parse(localStorageGet('previasEnviadas') || '[]')); } catch { return new Set(); } };
+  const jaEnviado = p => (temCampo ? !!p.previa_enviada_em : enviadosLocal().has(p.id));
+
+  async function marcarEnviado(id, desfazer) {
+    if (temCampo !== false && sb && usuario) {
+      const { error } = await sb.from('pedidos').update(desfazer ? { previa_enviada_em: null, previa_por: null }
+        : { previa_enviada_em: new Date().toISOString(), previa_por: usuario.email.split('@')[0] }).eq('id', id);
+      if (!error) { temCampo = true; await carregarFila(); return; }
+      if (!/previa_/.test(error.message || '')) { aviso('Não consegui marcar no pedido: ' + error.message); return; }
+      temCampo = false;
+    }
+    const s = enviadosLocal(); desfazer ? s.delete(id) : s.add(id);
+    localStorageSet('previasEnviadas', JSON.stringify([...s].slice(-500)));
+    await carregarFila();
+  }
+
+  function tempo(iso) {
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (m < 1) return 'agora'; if (m < 60) return `há ${m} min`;
+    const h = Math.round(m / 60); if (h < 24) return `há ${h} h`;
+    return `há ${Math.round(h / 24)} d`;
+  }
+
+  async function carregarFila(avisarNovos) {
+    if (!sb || !usuario) { fila = []; desenharFila(); return; }
+    const campos = 'id,cliente,whats,celular,pers,codigo,texto_nome,foto_path,foto_whats,foto_alerta,urgente,entrega,criado_em,status,loja:lojas!pedidos_loja_id_fkey(nome)';
+    let r = await sb.from('pedidos').select(campos + ',previa_enviada_em').eq('status', 'recebido').order('id').limit(300);
+    if (r.error && /previa_/.test(r.error.message || '')) { temCampo = false; r = await sb.from('pedidos').select(campos).eq('status', 'recebido').order('id').limit(300); }
+    else if (!r.error) temCampo = true;
+    if (r.error) { console.error(r.error); return; }
+    const novos = (r.data || []).filter(p => !jaEnviado(p));
+    const chegaram = novos.filter(p => vistos.size && !vistos.has(p.id) && FILTROS[filtro][1](p));
+    novos.forEach(p => vistos.add(p.id));
+    fila = novos;
+    desenharFila(new Set(chegaram.map(p => p.id)));
+    if (avisarNovos && chegaram.length) avisar(chegaram);
+  }
+
+  function desenharFila(destacar = new Set()) {
+    const lista = fila.filter(FILTROS[filtro][1]).sort((a, b) => (b.urgente - a.urgente) || String(a.entrega || '9').localeCompare(String(b.entrega || '9')) || a.id - b.id);
+    const b = $('#badgeFila'); b.hidden = !lista.length; b.textContent = lista.length;
+    document.title = (lista.length ? `(${lista.length}) ` : '') + 'Estúdio de Mockup';
+    $('#filtroFila').innerHTML = Object.entries(FILTROS).map(([k, [n]]) => `<button class="chip ${k === filtro ? 'sel' : ''}" data-f="${k}">${n}</button>`).join('');
+    $('#filtroFila').querySelectorAll('[data-f]').forEach(x => x.onclick = () => { filtro = x.dataset.f; localStorageSet('filtroFila', filtro); desenharFila(); });
+    $('#notaFila').textContent = !usuario ? 'Entre com o acesso da fábrica (botão Entrar, na tela Criar mockup) para ver os pedidos.'
+      : temCampo === false ? 'Pedidos recebidos sem prévia enviada. (A marcação de “prévia enviada” está guardada só neste computador por enquanto.)'
+      : 'Pedidos recebidos sem prévia enviada. A lista atualiza sozinha quando entra pedido novo.';
+    const box = $('#listaFila');
+    if (!usuario) { box.innerHTML = ''; return; }
+    if (!lista.length) { box.innerHTML = '<p class="vazia">Nenhum pedido esperando prévia 🎉</p>'; return; }
+    box.innerHTML = lista.map(p => {
+      const tipo = p.pers === 'foto' ? 'Foto' : p.pers === 'nome' ? `Nome “${esc(p.texto_nome || '')}”` : `Estampa ${esc(p.codigo || '')}`;
+      const tags = [p.urgente && '<span class="tag verm">URGENTE</span>', p.pers === 'foto' && !p.foto_path && p.foto_whats && '<span class="tag">foto no WhatsApp</span>',
+        p.foto_alerta && '<span class="tag verm">foto pequena</span>', !p.whats && '<span class="tag verm">sem WhatsApp</span>',
+        p.entrega && `<span class="tag">entrega ${new Date(p.entrega + 'T12:00').toLocaleDateString('pt-BR')}</span>`].filter(Boolean).join('');
+      return `<div class="item-fila ${p.urgente ? 'urgente' : ''} ${destacar.has(p.id) ? 'novo' : ''}">
+        <div class="topo-item"><span class="num">#${p.id}</span><span class="quando">${tempo(p.criado_em)}</span></div>
+        <div class="cli">${esc(p.cliente || 'sem nome')}</div>
+        <div class="det">${esc(p.celular || '—')} · ${tipo} · ${esc(p.loja ? p.loja.nome : '')}</div>
+        <div class="tags">${tags}</div>
+        <div class="acoes"><button class="btn prim" data-montar="${p.id}">Montar mockup</button><button class="btn" data-tirar="${p.id}" title="Tirar da fila sem enviar">Já resolvido</button></div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-montar]').forEach(x => x.onclick = () => { irPara('editor'); $('#inPedido').value = x.dataset.montar; buscar(x.dataset.montar); });
+    box.querySelectorAll('[data-tirar]').forEach(x => x.onclick = () => marcarEnviado(+x.dataset.tirar));
+  }
+
+  // aviso de pedido novo: som + notificação do Windows (se ativada) + destaque na lista
+  function bip() {
+    try {
+      const a = new (window.AudioContext || window.webkitAudioContext)();
+      [[880, 0], [1175, 0.16]].forEach(([f, t]) => {
+        const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; o.connect(g); g.connect(a.destination);
+        g.gain.setValueAtTime(0.0001, a.currentTime + t); g.gain.exponentialRampToValueAtTime(0.25, a.currentTime + t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + t + 0.25); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.3);
+      });
+    } catch { }
+  }
+  function avisar(novos) {
+    bip();
+    const txt = novos.length === 1 ? `Pedido #${novos[0].id} · ${novos[0].cliente || ''} · ${novos[0].celular || ''}` : `${novos.length} pedidos novos esperando prévia`;
+    aviso('🔔 ' + txt);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification('Pedido novo para mockup', { body: txt, icon: 'icone-192.png', tag: 'fila-mockup' });
+      n.onclick = () => { window.focus(); irPara('fila'); n.close(); };
+    }
+  }
+  $('#btAvisos').onclick = async () => {
+    if (!('Notification' in window)) return aviso('Este navegador não mostra avisos');
+    const r = await Notification.requestPermission();
+    aviso(r === 'granted' ? 'Avisos ativados neste computador' : 'Avisos bloqueados: libere nas configurações do navegador');
+    atualizarBotaoAvisos();
+  };
+  function atualizarBotaoAvisos() {
+    const ok = 'Notification' in window && Notification.permission === 'granted';
+    $('#btAvisos').textContent = ok ? '🔔 Avisos ligados' : '🔔 Ativar avisos'; $('#btAvisos').disabled = ok;
+  }
+  $('#btAtualizarFila').onclick = () => carregarFila();
+
+  // tempo real: quando entra ou muda pedido, recarrega a fila (com aviso só para os novos)
+  function ligarTempoReal() {
+    if (!sb || !usuario || canal) return;
+    canal = sb.channel('estudio-fila')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, () => { clearTimeout(ligarTempoReal.t); ligarTempoReal.t = setTimeout(() => carregarFila(true), 800); })
+      .subscribe();
+  }
+  setInterval(() => { if (usuario) carregarFila(true); }, 2 * 60 * 1000); // reserva, caso o tempo real caia
 
   // trocar de foto/modelo à mão mantém o pedido; "Remover foto" também. Link direto: ?pedido=1234
   atualizarConta().then(async () => {
@@ -158,6 +275,6 @@
     for (let i = 0; i < 30 && !modelos.length; i++) await new Promise(r => setTimeout(r, 100)); // espera os modelos carregarem
     $('#inPedido').value = q; buscar(q);
   });
-  window.EstudioPedido = { carregarPedido }; // usado nos testes
+  window.EstudioPedido = { carregarPedido, mostrarFila: () => { atualizarBotaoAvisos(); carregarFila(); }, _teste: { get fila() { return fila; }, set fila(v) { fila = v; }, set usuario(v) { usuario = v; }, desenharFila, avisar } };
   if (sb) sb.auth.onAuthStateChange(() => atualizarConta());
 })();

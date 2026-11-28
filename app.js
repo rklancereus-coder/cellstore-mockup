@@ -22,7 +22,9 @@ function irPara(tela) {
   document.querySelectorAll('.aba').forEach(b => b.classList.toggle('ativa', b.dataset.tela === tela));
   $('#tela-editor').hidden = tela !== 'editor';
   $('#tela-modelos').hidden = tela !== 'modelos';
+  $('#tela-fila').hidden = tela !== 'fila';
   if (tela === 'modelos') { fecharCadastro(); listarModelos(); }
+  else if (tela === 'fila') { if (window.EstudioPedido) EstudioPedido.mostrarFila(); }
   else desenharEditor();
 }
 
@@ -421,7 +423,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281117', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281122', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -500,7 +502,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281117', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281122', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }

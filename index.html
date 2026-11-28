@@ -9,16 +9,17 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="icone-180.png">
-<script>window.VERSAO = "202611281117";</script>
+<script>window.VERSAO = "202611281122";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Great+Vibes&family=Dancing+Script:wght@700&family=Pacifico&family=Sacramento&family=Allura&family=Satisfy&family=Lobster&family=Bebas+Neue&family=Anton&family=Fredoka:wght@600&family=Baloo+2:wght@800&family=Playfair+Display:ital,wght@1,700&family=Cinzel:wght@700&family=Caveat:wght@700&family=Amatic+SC:wght@700&family=Permanent+Marker&family=Bungee&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=202611281117">
+<link rel="stylesheet" href="estilo.css?v=202611281122">
 </head>
 <body>
 <header class="topo">
   <div class="marca"><img class="ponto" src="icone-192.png" alt="">Estúdio de Mockup <small>Fábrica Cell Store</small></div>
   <nav>
     <button class="aba ativa" data-tela="editor">Criar mockup</button>
+    <button class="aba" data-tela="fila">Fila <span class="badge" id="badgeFila" hidden>0</span></button>
     <button class="aba" data-tela="modelos">Modelos</button>
   </nav>
   <button class="instalar" id="btInstalar" hidden>⤓ Instalar no computador</button>
@@ -145,6 +146,22 @@
 </main>
 
 <!-- ===== MODELOS ===== -->
+<!-- ===== FILA DE PEDIDOS ===== -->
+<main id="tela-fila" class="tela" hidden>
+  <section class="lista-modelos">
+    <div class="cab">
+      <h2>Pedidos esperando prévia</h2>
+      <div class="acoes">
+        <div class="chips" id="filtroFila"></div>
+        <button class="btn" id="btAvisos">🔔 Ativar avisos</button>
+        <button class="btn" id="btAtualizarFila">Atualizar</button>
+      </div>
+    </div>
+    <p class="nota" id="notaFila"></p>
+    <div class="fila" id="listaFila"></div>
+  </section>
+</main>
+
 <main id="tela-modelos" class="tela" hidden>
   <section class="lista-modelos">
     <div class="cab">
@@ -225,11 +242,11 @@
 </div>
 <div class="toast" id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js?v=202611281117"></script>
-<script src="db.js?v=202611281117"></script>
-<script src="motor.js?v=202611281117"></script>
-<script src="previa.js?v=202611281117"></script>
-<script src="app.js?v=202611281117"></script>
-<script src="pedido.js?v=202611281117"></script>
+<script src="config.js?v=202611281122"></script>
+<script src="db.js?v=202611281122"></script>
+<script src="motor.js?v=202611281122"></script>
+<script src="previa.js?v=202611281122"></script>
+<script src="app.js?v=202611281122"></script>
+<script src="pedido.js?v=202611281122"></script>
 </body>
 </html>

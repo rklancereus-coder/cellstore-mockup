@@ -128,6 +128,25 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .cartao-pedido .alerta{color:var(--ruim);display:block;margin-top:4px}
 .btn.whats{background:#1fa855;border-color:#1fa855;color:#fff}
 .btn.whats:hover{background:#178a45}
+.badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:999px;background:#fff;color:var(--mag);font-size:11px;font-weight:800;margin-left:4px}
+.aba.ativa .badge{background:#fff}
+#tela-fila{flex-direction:column;overflow:auto}
+.fila{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:14px}
+.item-fila{background:#fff;border:1px solid var(--linha);border-left:5px solid var(--mag);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.item-fila.urgente{border-left-color:var(--ruim)}
+.item-fila.novo{animation:pisca 1.2s ease 3}
+@keyframes pisca{50%{box-shadow:0 0 0 4px rgba(216,27,122,.35)}}
+.item-fila .topo-item{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.item-fila .num{font-weight:800;font-size:16px}
+.item-fila .quando{font-size:12px;color:var(--fg2)}
+.item-fila .cli{font-weight:600}
+.item-fila .det{font-size:13px;color:var(--fg2)}
+.item-fila .tags{display:flex;flex-wrap:wrap;gap:4px}
+.tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f1edf7;color:#4b2a8a}
+.tag.verm{background:#fdeceb;color:var(--ruim)}
+.item-fila .acoes{display:flex;gap:6px;margin-top:4px}
+.item-fila .acoes .btn{flex:1;padding:7px 8px;font-size:13px}
+.vazia{color:var(--fg2);padding:30px 0;text-align:center}
 .janela{position:fixed;inset:0;background:rgba(11,8,22,.55);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
 .caixa-login{background:#fff;border-radius:16px;padding:22px;width:min(360px,100%);display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .caixa-login h3{margin:0;font-size:17px}
