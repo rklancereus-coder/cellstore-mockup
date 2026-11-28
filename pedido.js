@@ -235,12 +235,14 @@
   // computadores veem o mesmo quadro. Se a loja trocar foto/nome/estampa, o banco devolve para "A montar".
   let fila = [], vistos = new Set(), canal = null, filtro = localStorageGet('filtroFila') || 'fotoNome';
   const FILTROS = { fotoNome: ['Foto e nome', p => p.pers !== 'catalogo'], foto: ['Só foto', p => p.pers === 'foto'], todos: ['Todos', () => true] };
-  const faltaFoto = p => p.pers === 'foto' && !p.foto_path && !p.previa_enviada_em && !p.previa_aprovada_em;
+  const rec = p => p.status === 'recebido';
+  const faltaFoto = p => rec(p) && p.pers === 'foto' && !p.foto_path && !p.previa_enviada_em && !p.previa_aprovada_em;
+  const aprovadoRecente = p => !!p.previa_aprovada_em && Date.now() - new Date(p.previa_aprovada_em) < 3 * 864e5;
   const COLUNAS = [
-    ['montar', 'A montar', p => !p.previa_enviada_em && !p.previa_aprovada_em && !faltaFoto(p)],
+    ['montar', 'A montar', p => rec(p) && !p.previa_enviada_em && !p.previa_aprovada_em && !faltaFoto(p)],
     ['foto', 'Falta foto', faltaFoto],
-    ['aguardando', 'Aguardando cliente', p => p.previa_enviada_em && !p.previa_aprovada_em],
-    ['aprovados', 'Aprovados', p => !!p.previa_aprovada_em],
+    ['aguardando', 'Aguardando cliente', p => rec(p) && p.previa_enviada_em && !p.previa_aprovada_em],
+    ['aprovados', 'Aprovados (em produção)', aprovadoRecente],
   ];
   const quem = () => (usuario ? usuario.email.split('@')[0] : '');
 
@@ -249,10 +251,10 @@
     const agora = new Date().toISOString();
     const d = {
       enviada: { previa_enviada_em: agora, previa_por: quem() },
-      aprovada: { previa_aprovada_em: agora, previa_aprovada_por: quem() },
-      direto: { previa_enviada_em: agora, previa_por: quem(), previa_aprovada_em: agora, previa_aprovada_por: quem() },
+      aprovada: { previa_aprovada_em: agora, previa_aprovada_por: quem(), status: 'producao' },
+      direto: { previa_enviada_em: agora, previa_por: quem(), previa_aprovada_em: agora, previa_aprovada_por: quem(), status: 'producao' },
       ajuste: { previa_enviada_em: null, previa_por: null, previa_aprovada_em: null, previa_aprovada_por: null },
-      desaprovar: { previa_aprovada_em: null, previa_aprovada_por: null },
+      desaprovar: { previa_aprovada_em: null, previa_aprovada_por: null, status: 'recebido' },
     }[etapa];
     if (!sb || !usuario) return aviso('Entre com o acesso da fábrica');
     acoesMinhas.set(id, Date.now());
@@ -274,11 +276,11 @@
     if (!sb || !usuario) { fila = []; desenharFila(); return; }
     const { data, error } = await sb.from('pedidos')
       .select('id,cliente,whats,celular,pers,codigo,texto_nome,foto_path,foto_whats,foto_alerta,urgente,entrega,criado_em,status,previa_enviada_em,previa_por,previa_aprovada_em,previa_aprovada_por,loja:lojas!pedidos_loja_id_fkey(nome)')
-      .eq('status', 'recebido').order('id').limit(400);
+      .in('status', ['recebido', 'producao']).order('id').limit(600);
     if (error) { console.error(error); return; }
     const todos = data || [];
     // pedido novo = entrou na lista "a fazer" (A montar ou Falta foto) e ainda não tinha sido visto
-    const aFazer = todos.filter(p => !p.previa_enviada_em && !p.previa_aprovada_em);
+    const aFazer = todos.filter(p => rec(p) && !p.previa_enviada_em && !p.previa_aprovada_em);
     const chegaram = aFazer.filter(p => vistos.size && !vistos.has(p.id));
     todos.forEach(p => vistos.add(p.id));
     fila = todos;
@@ -311,7 +313,7 @@
   function desenharFila(destacar = new Set()) {
     const ordem = (a, b) => (b.urgente - a.urgente) || String(a.entrega || '9').localeCompare(String(b.entrega || '9')) || a.id - b.id;
     const lista = fila.filter(FILTROS[filtro][1]);
-    const aFazer = lista.filter(p => !p.previa_enviada_em && !p.previa_aprovada_em).length;
+    const aFazer = lista.filter(p => rec(p) && !p.previa_enviada_em && !p.previa_aprovada_em).length;
     const b = $('#badgeFila'); b.hidden = !aFazer; b.textContent = aFazer;
     document.title = (aFazer ? `(${aFazer}) ` : '') + 'Estúdio CS Case';
     $('#filtroFila').innerHTML = Object.entries(FILTROS).map(([k, [n]]) => `<button class="chip ${k === filtro ? 'sel' : ''}" data-f="${k}">${n}</button>`).join('');
@@ -330,10 +332,10 @@
       c.querySelectorAll('[data-a]').forEach(bt => bt.onclick = async () => {
         const a = bt.dataset.a;
         if (a === 'montar') { irPara('editor'); $('#inPedido').value = id; buscar(id); }
-        else if (a === 'direto') { if (confirm(`Pedido #${id} não precisa de prévia? Ele vai direto para Aprovados.`)) mudar(id, 'direto'); }
-        else if (a === 'aprovou') { if (await mudar(id, 'aprovada')) aviso(`Pedido #${id} aprovado`); }
+        else if (a === 'direto') { if (confirm(`Pedido #${id} não precisa de prévia? Ele vai direto para Em produção.`)) mudar(id, 'direto'); }
+        else if (a === 'aprovou') { if (await mudar(id, 'aprovada')) aviso(`Pedido #${id} aprovado: já está Em produção no Portal`); }
         else if (a === 'ajuste') { if (await mudar(id, 'ajuste')) aviso(`Pedido #${id} voltou para A montar`); }
-        else if (a === 'desaprovar') mudar(id, 'desaprovar');
+        else if (a === 'desaprovar') { if (confirm(`Desfazer a aprovação do pedido #${id}? Ele volta para Recebido no Portal.`)) mudar(id, 'desaprovar'); }
         else if (a === 'pedirfoto') pedirFoto(p);
       });
     });
@@ -373,18 +375,18 @@
       const desc = `#${p.id} · ${p.cliente || 'sem nome'} · ${p.celular || '—'} · ${p.loja ? p.loja.nome : ''}`;
       if (antes) {
         const a = antes[p.id];
-        if (!a && !p.previa_enviada_em && !p.previa_aprovada_em) {
+        if (!a && p.status === 'recebido' && !p.previa_enviada_em && !p.previa_aprovada_em) {
           const tipo = p.urgente ? 'urgente' : 'novo';
           if (novoAviso(`novo-${p.id}`, tipo, p.id, `${p.urgente ? 'Pedido URGENTE' : 'Pedido novo'} ${desc}`)) barulho.push(p);
-        } else if (a && (a[0] || a[1]) && !p.previa_enviada_em && !p.previa_aprovada_em
+        } else if (a && (a[0] || a[1]) && p.status === 'recebido' && !p.previa_enviada_em && !p.previa_aprovada_em
                    && !(acoesMinhas.get(p.id) > Date.now() - 120000)) {
           if (novoAviso(`voltou-${p.id}-${Date.now()}`, 'voltou', p.id, `A loja mudou o pedido ${desc}: voltou para “A montar”`)) barulho.push(p);
         }
       }
       // lembretes (sem som): cliente sem resposta há mais de 24 h; entrega hoje/amanhã sem aprovação
-      if (p.previa_enviada_em && !p.previa_aprovada_em && Date.now() - new Date(p.previa_enviada_em) > 864e5)
+      if (p.status === 'recebido' && p.previa_enviada_em && !p.previa_aprovada_em && Date.now() - new Date(p.previa_enviada_em) > 864e5)
         novoAviso(`sem-${p.id}-${p.previa_enviada_em}`, 'semResposta', p.id, `Cliente sem resposta há mais de 24 h ${desc}`);
-      if (!p.previa_aprovada_em && (p.entrega === amanha || p.entrega === hoje))
+      if (p.status === 'recebido' && !p.previa_aprovada_em && (p.entrega === amanha || p.entrega === hoje))
         novoAviso(`ent-${p.id}-${p.entrega}`, 'entrega', p.id, `Entrega ${p.entrega === hoje ? 'HOJE' : 'amanhã'} e a prévia ainda não foi aprovada ${desc}`);
     }
     localStorageSet('fotoQuadro', JSON.stringify(agora));
