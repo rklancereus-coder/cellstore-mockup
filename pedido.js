@@ -185,6 +185,7 @@
   function mostrarEnvio() {
     const ok = !!E.pedido;
     $('#btEnviarCliente').hidden = !ok; $('#opcMensagem').hidden = !ok;
+    $('#guardarPedido').hidden = !(E.pedido && E.pedido.id);
   }
   { const salva = localStorageGet('mensagemCliente'); $('#txMensagem').value = !salva || salva === MSG_ANTIGA ? MSG_PADRAO : salva; }
   $('#txMensagem').oninput = e => localStorageSet('mensagemCliente', e.target.value);
@@ -454,22 +455,43 @@
 
   // ---------- arquivo de impressão guardado no pedido (para baixar pelo Portal) ----------
   // Gera o mesmo PNG 300 dpi do botão "Arquivo de impressão" e guarda em artes/<id>.png. Se reenviar, substitui.
-  async function guardarArte(id) {
-    if (!sb || !usuario || !E.L || !Motor.temConteudo(conteudo(false))) return;
-    if (E.somentePrevia) return; // estampa do catálogo: imprime pelo arquivo original, não por esta prévia
+  // pronto = PNG já feito (botão "Enviar arquivo pronto"); sem ele, gera do mockup aberto
+  async function guardarArte(id, pronto, sozinho) {
+    if (!sb || !usuario) { if (sozinho) aviso('Entre com o acesso da fábrica'); return false; }
+    if (!pronto) {
+      if (!E.L || !Motor.temConteudo(conteudo(false))) { if (sozinho) aviso('Monte o mockup antes de guardar'); return false; }
+      if (E.somentePrevia) { if (sozinho) aviso('Estampa do catálogo: imprima pelo arquivo original da estampa'); return false; }
+    }
     try {
-      const c = Motor.impressao(E.L, conteudo(false), { sangria: parseFloat($('#inSangria').value) || 0, espelhar: $('#ckEspelhoImp').checked, marcas: false });
-      const png = await Motor.pngComDpi(c, Motor.DPI), caminho = `${id}.png`;
+      let png = pronto;
+      if (!png) {
+        const c = Motor.impressao(E.L, conteudo(false), { sangria: parseFloat($('#inSangria').value) || 0, espelhar: $('#ckEspelhoImp').checked, marcas: false });
+        png = await Motor.pngComDpi(c, Motor.DPI);
+      }
+      const caminho = `${id}.png`;
       const up = await sb.storage.from('artes').upload(caminho, png, { upsert: true, contentType: 'image/png' });
       if (up.error) throw up.error;
       const r = await sb.from('pedidos').update({ arte_path: caminho }).eq('id', id);
       if (r.error) throw r.error;
-      aviso(`Prévia copiada e arquivo de impressão guardado no pedido #${id}`);
+      aviso(sozinho ? `Arquivo de impressão guardado no pedido #${id}: já aparece no Portal` : `Prévia copiada e arquivo de impressão guardado no pedido #${id}`);
+      return true;
     } catch (er) {
       console.error(er);
-      aviso('Atenção: o arquivo de impressão NÃO foi guardado no pedido (baixe pelo botão de 300 dpi)');
+      aviso('Atenção: o arquivo de impressão NÃO foi guardado no pedido' + (er && er.message ? ' (' + er.message + ')' : ''));
+      return false;
     }
   }
+  $('#btGuardarArte').onclick = async () => {
+    const p = E.pedido; if (!p || !p.id) return;
+    const b = $('#btGuardarArte'); b.disabled = true; await guardarArte(p.id, null, true); b.disabled = false;
+  };
+  $('#inArtePronta').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; const p = E.pedido;
+    if (!f || !p || !p.id) return;
+    if (f.type !== 'image/png') return aviso('Escolha um arquivo PNG (o de 300 dpi)');
+    if (!confirm(`Guardar “${f.name}” como arquivo de impressão do pedido #${p.id}?`)) return;
+    await guardarArte(p.id, f, true);
+  };
 
   // ---------- costura com o Portal: pedido chega pelo link #pedido=ID sem recarregar a página ----------
   window.addEventListener('hashchange', () => {
