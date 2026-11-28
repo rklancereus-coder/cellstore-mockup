@@ -207,3 +207,10 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .zoom-cad{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.92);padding:6px 8px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:2;font-size:12px;font-weight:700}
 .zoom-cad span{min-width:42px;text-align:center}
 #palcoCad .dica{z-index:2}
+
+/* modelos separados por marca */
+#cartoes{display:block}
+.grupo-marca{margin-top:18px}
+.grupo-marca h3{margin:0 0 10px;font-size:15px;display:flex;align-items:baseline;gap:8px;border-bottom:2px solid var(--linha);padding-bottom:6px}
+.grupo-marca h3 small{font-weight:500;color:var(--fg2);font-size:12px}
+.cartoes-grupo{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}

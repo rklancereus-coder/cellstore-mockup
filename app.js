@@ -44,9 +44,26 @@ async function criarDemo() {
   } catch (e) { console.warn('sem demo', e); }
 }
 
+// ---- marcas: separa os modelos por fabricante (escolhida no cadastro ou deduzida pelo nome) ----
+const MARCAS = ['Apple', 'Samsung', 'Motorola', 'Xiaomi', 'Realme', 'Outras'];
+function marcaPeloNome(nome) {
+  const n = (nome || '').toLowerCase();
+  if (/iphone|apple/.test(n)) return 'Apple';
+  if (/galaxy|samsung/.test(n)) return 'Samsung';
+  if (/\bmoto|motorola/.test(n)) return 'Motorola';
+  if (/redmi|poco|xiaomi|\bmi\s/.test(n)) return 'Xiaomi';
+  if (/realme/.test(n)) return 'Realme';
+  return 'Outras';
+}
+const marcaDe = m => (m.marca && MARCAS.includes(m.marca) ? m.marca : marcaPeloNome(m.nome));
+function porMarca() {
+  return MARCAS.map(mc => [mc, modelos.filter(m => marcaDe(m) === mc).sort((a, b) => a.nome.localeCompare(b.nome, 'pt', { numeric: true }))]).filter(([, l]) => l.length);
+}
+
 function preencherSelect() {
   const sel = $('#selModelo'), atual = sel.value;
-  sel.innerHTML = modelos.length ? '<option value="">Escolha o modelo…</option>' + modelos.map(m => `<option value="${m.id}">${m.nome}</option>`).join('')
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  sel.innerHTML = modelos.length ? '<option value="">Escolha o modelo…</option>' + porMarca().map(([mc, l]) => `<optgroup label="${mc}">${l.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('')}</optgroup>`).join('')
     : '<option value="">Cadastre um modelo na aba Modelos</option>';
   if (modelos.some(m => m.id === atual)) sel.value = atual; // abre leve: nenhum modelo carregado até você escolher
 }
@@ -63,7 +80,12 @@ function listarModelos() {
   const box = $('#cartoes');
   if (!modelos.length) { box.innerHTML = '<p class="nota">Nenhum modelo ainda. Clique em “+ Novo modelo”.</p>'; return; }
   box.innerHTML = '';
-  for (const m of modelos) {
+  for (const [mc, lista] of porMarca()) {
+    const sec = document.createElement('section'); sec.className = 'grupo-marca';
+    sec.innerHTML = `<h3>${mc} <small>${lista.length} modelo${lista.length > 1 ? 's' : ''}</small></h3><div class="cartoes-grupo"></div>`;
+    box.appendChild(sec);
+    const alvo = sec.querySelector('.cartoes-grupo');
+  for (const m of lista) {
     const d = document.createElement('div'); d.className = 'cartao';
     d.innerHTML = `<img alt=""><b></b><small>${m.w} × ${m.h} mm · ${m.camAuto === false ? (m.cams || []).length + ' câmera(s)' : 'câmera automática'}</small>
       <div class="acoes"><button class="btn" data-a="editar">Editar</button><button class="btn perigo" data-a="apagar">Apagar</button></div>`;
@@ -74,7 +96,8 @@ function listarModelos() {
       if (!confirm(`Apagar o modelo “${m.nome}”?`)) return;
       await DB.apagar(m.id); cacheCamadas.delete(m.id); await carregarModelos(); listarModelos(); aviso('Modelo apagado');
     };
-    box.appendChild(d);
+    alvo.appendChild(d);
+  }
   }
 }
 
@@ -106,6 +129,8 @@ function abrirCadastro(m) {
   C.m.base = m ? m.base : null; C.L = null;
   $('#tela-modelos .lista-modelos').hidden = true; $('#cadastro').hidden = false;
   $('#cadNome').value = C.m.nome; $('#cadW').value = C.m.w; $('#cadH').value = C.m.h;
+  $('#cadMarca').innerHTML = `<option value="">Automática (${marcaPeloNome(C.m.nome)})</option>` + MARCAS.map(mc => `<option value="${mc}">${mc}</option>`).join('');
+  $('#cadMarca').value = C.m.marca && MARCAS.includes(C.m.marca) ? C.m.marca : '';
   C.m.camAuto = C.m.camAuto !== false; C.m.camLimiar = C.m.camLimiar ?? 0.6; C.m.camFolga = C.m.camFolga ?? 6; C.m.limpar = C.m.limpar ?? 70;
   for (const [id, campo, mult] of [['#cadLimiar', 'limiar', 1], ['#cadRaio', 'raio', 1], ['#cadSombra', 'sombra', 100], ['#cadBrilho', 'brilho', 100], ['#cadCamLimiar', 'camLimiar', 100], ['#cadCamFolga', 'camFolga', 1], ['#cadLimpar', 'limpar', 1]])
     $(id).value = Math.round(C.m[campo] * mult);
@@ -143,8 +168,10 @@ $('#cadCamLimiar').oninput = e => {
   clearTimeout(tCam); tCam = setTimeout(() => { if (C.L) { C.L.modelo = C.m; recalcCams(); infoCams(); desenharCad(); } }, 120);
 };
 $('#cadCamFolga').oninput = e => { C.m.camFolga = +e.target.value; atualizarRotulosCad(); clearTimeout(tCam); tCam = setTimeout(luzCad, 60); };
+$('#cadMarca').onchange = e => { C.m.marca = e.target.value || null; };
 $('#cadNome').oninput = e => {
   C.m.nome = e.target.value.trim();
+  if (!C.m.marca) $('#cadMarca').querySelector('option[value=""]').textContent = `Automática (${marcaPeloNome(C.m.nome)})`;
   const s = SUGESTOES[C.m.nome];
   if (s && !$('#cadW').value && !$('#cadH').value) { $('#cadW').value = s[0]; $('#cadH').value = s[1]; C.m.w = s[0]; C.m.h = s[1]; conferirProporcao(); }
 };
@@ -428,7 +455,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611281651', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611281715', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -543,7 +570,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281651', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281715', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -622,7 +649,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281651', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281715', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
