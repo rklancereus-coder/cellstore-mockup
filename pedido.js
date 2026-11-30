@@ -137,6 +137,7 @@
 
   async function carregarPedido(p) {
     const alertas = [];
+    E.itens = [null]; E.atual = 0; // começa com uma capinha; se o pedido tiver mais, as abas são criadas no fim
     // 1) modelo do celular
     const mod = acharModelo(p.celular);
     if (mod) { $('#selModelo').value = mod.id; localStorageSet('ultimoModelo', mod.id); await trocarModelo(); }
@@ -185,7 +186,10 @@
       $('#cartaoPedido').appendChild(b);
     }
     mostrarEnvio(); desenharEditor();
-    aviso(`Pedido #${p.id} carregado`);
+    // pedido com várias capinhas: uma aba para cada (a 1ª já com o que veio no pedido)
+    if ((p.qtd || 1) > 1 && p.produto !== 'popsocket') definirCapinhas(Math.min(p.qtd, 8));
+    else desenharAbas();
+    aviso((p.qtd || 1) > 1 ? `Pedido #${p.id} carregado: ${p.qtd} capinhas (use as abas 1, 2…)` : `Pedido #${p.id} carregado`);
   }
 
   // ---------- enviar ao cliente ----------
@@ -473,6 +477,24 @@
       if (E.somentePrevia) { if (sozinho) aviso('Estampa do catálogo: imprima pelo arquivo original da estampa'); return false; }
     }
     try {
+      // várias capinhas: um arquivo 300 dpi por capinha (<id>-1.png, <id>-2.png…) e a lista no pedido
+      if (!pronto && E.itens.length > 1) {
+        const lista = capinhasProntas().filter(c => !c.slot.somentePrevia);
+        if (lista.length > 1) {
+          const opc = { sangria: parseFloat($('#inSangria').value) || 0, espelhar: $('#ckEspelhoImp').checked, marcas: false }, caminhos = [];
+          for (const c of lista) {
+            const png = await Motor.pngComDpi(Motor.impressao(c.L, c.conteudo, opc), Motor.DPI), caminho = `${id}-${c.n}.png`;
+            const up = await sb.storage.from('artes').upload(caminho, png, { upsert: true, contentType: 'image/png' });
+            if (up.error) throw up.error;
+            caminhos.push(caminho);
+          }
+          const r = await sb.from('pedidos').update({ arte_path: caminhos.join(',') }).eq('id', id);
+          if (r.error) throw r.error;
+          guardarMiniatura(id, lista[0].L, lista[0].conteudo);
+          aviso(`Prévia copiada e ${caminhos.length} arquivos de impressão guardados no pedido #${id}`);
+          return true;
+        }
+      }
       let png = pronto;
       if (!png) {
         const c = Motor.impressao(E.L, conteudo(false), { sangria: parseFloat($('#inSangria').value) || 0, espelhar: $('#ckEspelhoImp').checked, marcas: false });
@@ -494,10 +516,10 @@
   }
 
   // miniatura leve do mockup aprovado (só a capinha, ~260 px), em artes/<id>-previa.png
-  async function guardarMiniatura(id) {
+  async function guardarMiniatura(id, L = E.L, cont = conteudo(false)) {
     try {
-      const L = E.L, comp = Motor.novoCanvas(L.W, L.H);
-      Motor.compor(L, comp, conteudo(false), false);
+      const comp = Motor.novoCanvas(L.W, L.H);
+      Motor.compor(L, comp, cont, false);
       const k = L.caixa, larg = 260, alt = Math.round(larg * k.h / k.w);
       const c = Motor.novoCanvas(larg, alt), x = c.getContext('2d');
       x.imageSmoothingQuality = 'high';

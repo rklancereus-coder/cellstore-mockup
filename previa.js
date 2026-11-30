@@ -40,8 +40,10 @@ const Previa = (() => {
     return cx - esp - px;
   }
 
+  // L pode ser uma lista [{L, conteudo}] (pedido com várias capinhas): aparecem lado a lado, numeradas
   async function gerar(L, conteudo, info) {
     await preparar();
+    const itens = Array.isArray(L) ? L : [{ L, conteudo }], n = itens.length;
     const c = Motor.novoCanvas(W, H), x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
     x.textBaseline = 'alphabetic';
@@ -58,20 +60,31 @@ const Previa = (() => {
 
     // título
     x.fillStyle = MARINHO;
-    const titulo = 'SUA CAPINHA PERSONALIZADA';
+    const titulo = n > 1 ? `SUAS ${n} CAPINHAS PERSONALIZADAS` : 'SUA CAPINHA PERSONALIZADA';
     caber(x, titulo, t => `400 ${t}px "Bebas Neue"`, 92, W - 2 * X - lg.width - 30);
     x.fillText(titulo, X, 176);
 
     // palco do produto
     const py = 214, ph = 790;
     x.fillStyle = LILAS; x.beginPath(); x.roundRect(X, py, W - 2 * X, ph, 28); x.fill();
-    const cap = capinha(L, conteudo);
-    const chh = ph - 80, cww = chh * cap.width / cap.height;
-    const cxx = (W - cww) / 2, cyy = py + 40;
-    x.save();
-    x.shadowColor = 'rgba(29,24,80,.22)'; x.shadowBlur = 50; x.shadowOffsetY = 26; x.drawImage(cap, cxx, cyy, cww, chh);
-    x.shadowColor = 'rgba(29,24,80,.18)'; x.shadowBlur = 8; x.shadowOffsetY = 4; x.drawImage(cap, cxx, cyy, cww, chh);
-    x.restore();
+    const caps = itens.map(it => capinha(it.L, it.conteudo));
+    const gapC = 34, rotulo = n > 1 ? 44 : 0, largUtil = W - 2 * X - 60;
+    const somaAsp = caps.reduce((a, c) => a + c.width / c.height, 0);
+    const chh = Math.min(ph - 80 - rotulo, (largUtil - gapC * (n - 1)) / somaAsp);
+    const totalW = caps.reduce((a, c) => a + chh * c.width / c.height, 0) + gapC * (n - 1);
+    let cxx = (W - totalW) / 2; const cyy = py + (ph - chh - rotulo) / 2;
+    caps.forEach((cap, i) => {
+      const cww = chh * cap.width / cap.height;
+      x.save();
+      x.shadowColor = 'rgba(29,24,80,.22)'; x.shadowBlur = 50; x.shadowOffsetY = 26; x.drawImage(cap, cxx, cyy, cww, chh);
+      x.shadowColor = 'rgba(29,24,80,.18)'; x.shadowBlur = 8; x.shadowOffsetY = 4; x.drawImage(cap, cxx, cyy, cww, chh);
+      x.restore();
+      if (n > 1) {
+        x.fillStyle = ROXO; x.font = '400 30px "Bebas Neue"'; x.textAlign = 'center';
+        x.fillText(`CAPINHA ${i + 1}`, cxx + cww / 2, cyy + chh + 36); x.textAlign = 'left';
+      }
+      cxx += cww + gapC;
+    });
 
     // três cartões com os dados (borda magenta no topo)
     const cards = [['CLIENTE / PEDIDO', info.cliente || '—'], ['CELULAR', info.modelo], ['PERSONALIZAÇÃO', info.tipo]];

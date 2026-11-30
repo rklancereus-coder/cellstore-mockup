@@ -415,7 +415,7 @@ async function trocarModelo() {
     for (const t of E.textos) { t.x = E.L.caixa.cx + (t.x - antes.cx) * k; t.y = E.L.caixa.cy + (t.y - antes.cy) * k; t.tam *= k; }
   }
   painelTexto();
-  desenharEditor();
+  desenharEditor(); desenharAbas();
 }
 
 function encaixar() {
@@ -436,7 +436,7 @@ async function abrirFoto(arquivo) {
   if (!E.L) await trocarModelo();
   if (E.L) encaixar(); else aviso('Foto carregada: agora escolha o modelo do celular');
   $('#ajustes').hidden = false;
-  desenharEditor();
+  desenharEditor(); if (typeof desenharAbas === 'function') desenharAbas();
 }
 $('#inFoto').onchange = e => { const f = e.target.files[0]; e.target.value = ''; abrirFoto(f); };
 
@@ -502,7 +502,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301116', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301213', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -643,7 +643,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301116', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301213', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -722,7 +722,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301116', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301213', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -1024,6 +1024,15 @@ $('#btAprov').onclick = async () => {
 };
 // prévia apresentável (usada no download e no envio ao cliente)
 async function montarPrevia() {
+  if (E.itens.length > 1) {
+    const lista = capinhasProntas();
+    if (lista.length > 1) {
+      const modelosTxt = [...new Set(lista.map(c => c.L.modelo.nome.replace(/\s*\(.*\)$/, '')))].join(' · ');
+      return Previa.gerar(lista.map(c => ({ L: c.L, conteudo: c.conteudo })), null, {
+        cliente: $('#inNome').value.trim(), modelo: modelosTxt, tipo: `${lista.length} capinhas`, data: new Date().toLocaleDateString('pt-BR'),
+      });
+    }
+  }
   const temFoto = !!E.arte, temTexto = E.textos.some(t => t.txt.trim());
   const nomes = E.textos.filter(t => t.txt.trim()).map(t => t.txt.trim().replace(/\n/g, ' '));
   const tipo = E.tipoPedido || (temFoto && temTexto ? 'Foto + ' + (nomes[0].length > 14 ? 'texto' : '“' + nomes[0] + '”')
@@ -1065,6 +1074,67 @@ async function conferirVersao() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
 setInterval(conferirVersao, 20 * 60 * 1000);
 conferirVersao();
+
+
+// ---------------- várias capinhas no mesmo pedido ----------------
+// Cada aba guarda o estado completo de uma capinha (modelo, foto, posição, textos, fundo, ajustes, recorte).
+// A aba aberta usa as variáveis de sempre (E.*); ao trocar de aba o estado é guardado e o da outra é carregado.
+const CAMPOS_SLOT = ['L', 'foto', 'fotoBlob', 'arte', 'alfa', 'tf', 's0', 'textos', 'sel', 'fundo', 'ajuste', 'antesIA', 'antesAmpliar', 'somentePrevia', 'arteNome', 'desfazer'];
+E.itens = [null]; E.atual = 0;
+function slotVazio(L) {
+  return { L: L || null, foto: null, fotoBlob: null, arte: null, alfa: null, tf: null, s0: 1, textos: [], sel: null, fundo: null, ajuste: Ajustes.novo(),
+    antesIA: null, antesAmpliar: null, somentePrevia: false, arteNome: '', desfazer: [], recorte: { on: true, borda: 0, cor: '#ffffff', sombra: false } };
+}
+function guardarSlot() {
+  const s = {}; for (const k of CAMPOS_SLOT) s[k] = E[k];
+  s.recorte = { on: $('#ckRecorte').checked, borda: +$('#rgBorda').value, cor: $('#corBorda').value, sombra: $('#ckSombraRecorte').checked };
+  E.itens[E.atual] = s;
+}
+function aplicarSlot(s) {
+  for (const k of CAMPOS_SLOT) E[k] = s[k];
+  E.pincel = null; marcarPincel();
+  $('#ckRecorte').checked = s.recorte.on; $('#rgBorda').value = s.recorte.borda; $('#corBorda').value = s.recorte.cor; $('#ckSombraRecorte').checked = s.recorte.sombra;
+  $('#selModelo').value = E.L ? E.L.modelo.id : '';
+  $('#ajustes').hidden = !E.arte; $('#opcRecorte').hidden = !E.alfa; $('#btRecortar').hidden = !!E.alfa;
+  $('#btDesfazerIA').hidden = !E.antesIA; $('#btVoltarAmpliar').hidden = !E.antesAmpliar;
+  $('#barraIA').hidden = $('#barraRecorte').hidden = $('#barraAmpliar').hidden = true;
+  sincronizarControles(); painelTexto(); sincronizarAjustes(); desenharEditor(); desenharAbas();
+}
+function irCapinha(i) { if (i === E.atual) return; guardarSlot(); E.atual = i; aplicarSlot(E.itens[i] || slotVazio(E.L)); }
+// prepara n capinhas (pedido com qtd > 1): a 1ª é a que já está aberta, as outras começam vazias no mesmo modelo
+function definirCapinhas(n) {
+  guardarSlot();
+  const L = E.itens[0] && E.itens[0].L;
+  E.itens = Array.from({ length: Math.max(1, n) }, (_, i) => (i === 0 ? E.itens[0] : slotVazio(L)));
+  E.atual = 0; aplicarSlot(E.itens[0]);
+}
+function desenharAbas() {
+  const box = $('#abasCapinhas'), n = E.itens.length;
+  box.hidden = false;
+  box.innerHTML = `<div class="rotlinha"><label class="rot">Capinhas ${n > 1 ? 'do pedido' : ''}</label><button class="btn mini-btn" type="button" id="btMaisCapinha" title="Acrescentar outra capinha (outra arte ou outro modelo)">+ Capinha</button></div>
+    ${n > 1 ? `<div class="abas-cap">${E.itens.map((s, i) => {
+      const st = i === E.atual ? { arte: E.arte, L: E.L } : (s || {});
+      return `<button type="button" class="aba-cap ${i === E.atual ? 'sel' : ''} ${st.arte ? 'pronta' : ''}" data-cap="${i}" title="${st.L ? st.L.modelo.nome : 'sem modelo'}">${i + 1}</button>`;
+    }).join('')}</div>
+    <div class="grade4">${E.atual > 0 ? `<button class="btn" type="button" id="btIgualAnterior">Igual à capinha ${E.atual}</button>` : '<span></span>'}<button class="btn perigo" type="button" id="btTirarCapinha">Tirar capinha ${E.atual + 1}</button></div>` : ''}`;
+  box.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => irCapinha(+b.dataset.cap));
+  $('#btMaisCapinha').onclick = () => { guardarSlot(); E.itens.push(slotVazio(E.L)); irCapinha(E.itens.length - 1); aviso(`Capinha ${E.itens.length} criada: escolha o modelo e a foto`); };
+  if ($('#btIgualAnterior')) $('#btIgualAnterior').onclick = () => {
+    const a = E.itens[E.atual - 1]; if (!a) return;
+    const copia = { ...a, textos: a.textos.map(t => ({ ...t, id: 't' + Date.now() + Math.random() })), tf: a.tf && { ...a.tf }, ajuste: { ...a.ajuste }, recorte: { ...a.recorte }, desfazer: [] };
+    E.itens[E.atual] = copia; aplicarSlot(copia); aviso(`Capinha ${E.atual + 1} igual à ${E.atual}`);
+  };
+  if ($('#btTirarCapinha')) $('#btTirarCapinha').onclick = () => {
+    if (!confirm(`Tirar a capinha ${E.atual + 1} deste mockup?`)) return;
+    E.itens.splice(E.atual, 1); E.atual = Math.max(0, E.atual - 1); aplicarSlot(E.itens[E.atual] || slotVazio(E.L));
+  };
+}
+// todas as capinhas para a prévia / envio (a aberta entra com o estado atual)
+function capinhasProntas() {
+  guardarSlot();
+  return E.itens.map((s, i) => ({ i, s })).filter(({ s }) => s && s.L && (s.arte || (s.textos || []).some(t => t.txt && t.txt.trim()) || s.fundo))
+    .map(({ i, s }) => ({ n: i + 1, L: s.L, slot: s, conteudo: { arte: s.arte ? Ajustes.aplicar(s.arte, s.ajuste, false) : null, tf: s.tf, textos: s.textos, fundo: s.fundo } }));
+}
 
 // ---------------- ajuste fino: botões − e + em todo controle deslizante ----------------
 // Um clique = 1 passo; segurar apertado repete. Dispara o mesmo evento do arrasto, então tudo funciona igual.
