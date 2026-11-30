@@ -66,7 +66,51 @@ function preencherSelect() {
   sel.innerHTML = modelos.length ? '<option value="">Escolha o modelo…</option>' + porMarca().map(([mc, l]) => `<optgroup label="${mc}">${l.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('')}</optgroup>`).join('')
     : '<option value="">Cadastre um modelo na aba Modelos</option>';
   if (modelos.some(m => m.id === atual)) sel.value = atual; // abre leve: nenhum modelo carregado até você escolher
+  desenharSeletor();
 }
+
+// ---- seletor de modelo: marcas em botões + modelo escolhido + busca e lista com rolagem ----
+// O <select id="selModelo"> continua por baixo (escondido): todo o resto do app segue usando ele.
+const SM = { marca: null, aberto: false, busca: '' };
+function desenharSeletor() {
+  const box = $('#seletorModelo'); if (!box) return;
+  const grupos = porMarca(), atual = modelos.find(m => m.id === $('#selModelo').value);
+  if (!grupos.length) { box.innerHTML = '<p class="ajuda">Cadastre um modelo na aba Modelos.</p>'; return; }
+  // fechado: a marca destacada é a do modelo escolhido; aberto: a que a pessoa clicou
+  if (!SM.aberto && atual) SM.marca = marcaDe(atual);
+  if (!SM.marca || !grupos.some(([mc]) => mc === SM.marca)) SM.marca = atual ? marcaDe(atual) : grupos[0][0];
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const q = SM.busca.trim().toLowerCase();
+  const lista = q ? modelos.filter(m => m.nome.toLowerCase().includes(q)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt', { numeric: true }))
+    : (grupos.find(([mc]) => mc === SM.marca) || [, []])[1];
+  box.innerHTML = `<div class="sm-marcas">${grupos.map(([mc]) => `<button type="button" class="sm-marca ${mc === SM.marca && !q ? 'sel' : ''}" data-marca="${mc}">${mc}</button>`).join('')}</div>
+    <button type="button" class="sm-atual ${SM.aberto ? 'aberto' : ''}" id="smAtual">
+      <span class="sm-ic">📱</span><b>${atual ? esc(atual.nome) : 'Escolha o modelo'}</b><span class="sm-trocar">${atual ? 'Trocar modelo' : 'Escolher'} ${SM.aberto ? '▴' : '▾'}</span>
+    </button>
+    ${SM.aberto ? `<div class="sm-lista">
+      <input type="search" id="smBusca" placeholder="Busque um modelo" value="${esc(SM.busca)}" autocomplete="off">
+      <div class="sm-itens">${lista.length ? lista.map(m => `<button type="button" class="sm-item ${atual && atual.id === m.id ? 'sel' : ''}" data-mod="${m.id}">${esc(m.nome)}${q ? ` <small>${marcaDe(m)}</small>` : ''}</button>`).join('') : '<p class="ajuda" style="padding:10px">Nenhum modelo com esse nome.</p>'}</div>
+    </div>` : ''}`;
+  box.querySelectorAll('[data-marca]').forEach(b => b.onclick = () => { SM.marca = b.dataset.marca; SM.busca = ''; SM.aberto = true; desenharSeletor(); });
+  $('#smAtual').onclick = () => { SM.aberto = !SM.aberto; SM.busca = ''; desenharSeletor(); };
+  box.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => escolherModelo(b.dataset.mod));
+  const bu = $('#smBusca');
+  if (bu) {
+    bu.focus(); bu.setSelectionRange(bu.value.length, bu.value.length);
+    bu.oninput = () => { SM.busca = bu.value; desenharSeletor(); };
+    bu.onkeydown = e => {
+      if (e.key === 'Enter') { const p = box.querySelector('[data-mod]'); if (p) escolherModelo(p.dataset.mod); }
+      if (e.key === 'Escape') { SM.aberto = false; desenharSeletor(); }
+    };
+  }
+}
+function escolherModelo(id) {
+  SM.aberto = false; SM.busca = '';
+  const sel = $('#selModelo'); sel.value = id; sel.dispatchEvent(new Event('change'));
+  desenharSeletor();
+}
+document.addEventListener('click', e => { if (SM.aberto && document.contains(e.target) && !e.target.closest('#seletorModelo')) { SM.aberto = false; desenharSeletor(); } });
+
 function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch { } }
 
@@ -415,7 +459,7 @@ async function trocarModelo() {
     for (const t of E.textos) { t.x = E.L.caixa.cx + (t.x - antes.cx) * k; t.y = E.L.caixa.cy + (t.y - antes.cy) * k; t.tam *= k; }
   }
   painelTexto();
-  desenharEditor(); desenharAbas();
+  desenharEditor(); desenharAbas(); desenharSeletor();
 }
 
 function encaixar() {
@@ -502,7 +546,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301213', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301253', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -643,7 +687,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301213', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301253', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -722,7 +766,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301213', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301253', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -1094,7 +1138,7 @@ function aplicarSlot(s) {
   for (const k of CAMPOS_SLOT) E[k] = s[k];
   E.pincel = null; marcarPincel();
   $('#ckRecorte').checked = s.recorte.on; $('#rgBorda').value = s.recorte.borda; $('#corBorda').value = s.recorte.cor; $('#ckSombraRecorte').checked = s.recorte.sombra;
-  $('#selModelo').value = E.L ? E.L.modelo.id : '';
+  $('#selModelo').value = E.L ? E.L.modelo.id : ''; desenharSeletor();
   $('#ajustes').hidden = !E.arte; $('#opcRecorte').hidden = !E.alfa; $('#btRecortar').hidden = !!E.alfa;
   $('#btDesfazerIA').hidden = !E.antesIA; $('#btVoltarAmpliar').hidden = !E.antesAmpliar;
   $('#barraIA').hidden = $('#barraRecorte').hidden = $('#barraAmpliar').hidden = true;
