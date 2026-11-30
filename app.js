@@ -206,8 +206,11 @@ function listarCams() {
   box.innerHTML = '';
   C.m.cams.forEach((c, i) => {
     const d = document.createElement('div'); d.className = 'item';
-    d.innerHTML = `<span>Área extra ${i + 1}</span><button title="Remover">✕</button>`;
-    d.querySelector('button').onclick = () => { C.m.cams.splice(i, 1); listarCams(); luzCad(); };
+    d.innerHTML = `<span>Área extra ${i + 1}${i === C.sel ? ' · selecionada' : ''}</span><button title="Remover">✕</button>`;
+    if (i === C.sel) d.style.outline = '2px solid #3a7bff';
+    d.querySelector('span').style.cursor = 'pointer';
+    d.querySelector('span').onclick = () => { C.sel = i; listarCams(); desenharCad(); };
+    d.querySelector('button').onclick = () => { C.m.cams.splice(i, 1); C.sel = null; listarCams(); C.L.modelo = C.m; recalcCams(); desenharCad(); };
     box.appendChild(d);
   });
   (C.m.camPontos || []).forEach((p, i) => {
@@ -249,8 +252,19 @@ function desenharCad() {
   }
   // número das câmeras e retângulo sendo desenhado
   x.save(); x.font = `700 ${Math.round(C.L.W / 30)}px Montserrat`; x.fillStyle = '#d81b7a';
-  C.m.cams.forEach((c, i) => x.fillText(i + 1, c.x * C.L.W + 6, c.y * C.L.H - 8));
-  if (C.arrasto) { const r = C.arrasto; x.strokeStyle = '#d81b7a'; x.lineWidth = 3; x.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); }
+  const esc = C.L.W / Math.max(1, cv.getBoundingClientRect().width || C.L.W); // px da foto por px de tela
+  C.m.cams.forEach((c, i) => {
+    const rx = c.x * C.L.W, ry = c.y * C.L.H, rw = c.w * C.L.W, rh = c.h * C.L.H, sel = i === C.sel;
+    x.fillText(i + 1, rx + 6, ry - 8);
+    x.lineWidth = (sel ? 3 : 2) * esc; x.strokeStyle = sel ? '#3a7bff' : 'rgba(216,27,122,.9)';
+    x.setLineDash(sel ? [] : [6 * esc, 4 * esc]); x.strokeRect(rx, ry, rw, rh); x.setLineDash([]);
+    if (sel) { // alças dos cantos
+      x.fillStyle = '#fff'; x.strokeStyle = '#3a7bff'; x.lineWidth = 2 * esc;
+      for (const [hx, hy] of [[rx, ry], [rx + rw, ry], [rx, ry + rh], [rx + rw, ry + rh]]) { x.beginPath(); x.rect(hx - 6 * esc, hy - 6 * esc, 12 * esc, 12 * esc); x.fill(); x.stroke(); }
+      x.fillStyle = '#d81b7a';
+    }
+  });
+  if (C.arrasto && C.arrasto.tipo === 'novo') { const r = C.arrasto; x.strokeStyle = '#d81b7a'; x.lineWidth = 3 * esc; x.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); }
   x.restore();
   if (!C.vista || C.vista.L !== C.L) C.vista = { L: C.L, z: 1, cx: C.L.W / 2, cy: C.L.H / 2 };
   enquadrar(cv, $('#palcoCad'), C.L, C.vista);
@@ -302,6 +316,12 @@ function pontoCanvas(cv, e) { const r = cv.getBoundingClientRect(); return { x: 
   let mover = null, espaco = false;
   addEventListener('keydown', e => { if (e.code === 'Space' && !$('#cadastro').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { espaco = true; cv.style.cursor = 'grab'; e.preventDefault(); } });
   addEventListener('keyup', e => { if (e.code === 'Space') { espaco = false; cv.style.cursor = ''; } });
+  addEventListener('keydown', e => {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !$('#cadastro').hidden && C.sel != null && C.m.cams[C.sel]
+        && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+      e.preventDefault(); C.m.cams.splice(C.sel, 1); C.sel = null; listarCams(); C.L.modelo = C.m; recalcCams(); desenharCad();
+    }
+  });
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('wheel', e => {
     if (!C.L) return; e.preventDefault();
@@ -312,7 +332,21 @@ function pontoCanvas(cv, e) { const r = cv.getBoundingClientRect(); return { x: 
     if (!C.L) return;
     try { cv.setPointerCapture(e.pointerId); } catch { }
     if (e.button === 2 || e.button === 1 || espaco) { mover = { x: e.clientX, y: e.clientY, cx: C.vista.cx, cy: C.vista.cy }; return; }
-    const p = pontoCanvas(cv, e); C.arrasto = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    const p = pontoCanvas(cv, e), esc = C.L.W / cv.getBoundingClientRect().width, tol = 10 * esc;
+    const ret = i => { const c = C.m.cams[i]; return { x: c.x * C.L.W, y: c.y * C.L.H, w: c.w * C.L.W, h: c.h * C.L.H }; };
+    // 1) alça de canto do selecionado
+    if (C.sel != null && C.m.cams[C.sel]) {
+      const r = ret(C.sel), cantos = [[r.x, r.y, 'nw'], [r.x + r.w, r.y, 'ne'], [r.x, r.y + r.h, 'sw'], [r.x + r.w, r.y + r.h, 'se']];
+      const k = cantos.find(([hx, hy]) => Math.abs(p.x - hx) <= tol && Math.abs(p.y - hy) <= tol);
+      if (k) { C.arrasto = { tipo: 'canto', canto: k[2], r0: r, x0: p.x, y0: p.y }; return; }
+    }
+    // 2) dentro de um retângulo: seleciona e move
+    for (let i = C.m.cams.length - 1; i >= 0; i--) {
+      const r = ret(i);
+      if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) { C.sel = i; C.arrasto = { tipo: 'mover', r0: r, x0: p.x, y0: p.y }; listarCams(); desenharCad(); return; }
+    }
+    // 3) fora: novo retângulo (arrastando) ou varinha (clique)
+    C.sel = null; C.arrasto = { tipo: 'novo', x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   });
   cv.addEventListener('pointermove', e => {
     if (mover) {
@@ -320,13 +354,26 @@ function pontoCanvas(cv, e) { const r = cv.getBoundingClientRect(); return { x: 
       C.vista.cx = mover.cx - (e.clientX - mover.x) / s; C.vista.cy = mover.cy - (e.clientY - mover.y) / s;
       enquadrar(cv, $('#palcoCad'), C.L, C.vista); return;
     }
-    if (!C.arrasto) return; const p = pontoCanvas(cv, e); C.arrasto.x1 = p.x; C.arrasto.y1 = p.y; desenharCad();
+    if (!C.arrasto) return;
+    const p = pontoCanvas(cv, e), a = C.arrasto;
+    if (a.tipo === 'novo') { a.x1 = p.x; a.y1 = p.y; desenharCad(); return; }
+    const c = C.m.cams[C.sel]; if (!c) return;
+    let { x, y, w, h } = a.r0; const dx = p.x - a.x0, dy = p.y - a.y0;
+    if (a.tipo === 'mover') { x += dx; y += dy; }
+    else {
+      if (a.canto.includes('w')) { x += dx; w -= dx; } else w += dx;
+      if (a.canto.includes('n')) { y += dy; h -= dy; } else h += dy;
+      if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+    }
+    Object.assign(c, { x: x / C.L.W, y: y / C.L.H, w: Math.max(4, w) / C.L.W, h: Math.max(4, h) / C.L.H });
+    a.mudou = true; desenharCad(); // o recorte é recalculado ao soltar (mais leve)
   });
   cv.addEventListener('pointerup', () => {
     if (mover) { mover = null; return; }
     const r = C.arrasto; C.arrasto = null; if (!r) return;
+    if (r.tipo !== 'novo') { if (r.mudou) { C.L.modelo = C.m; recalcCams(); desenharCad(); } else desenharCad(); return; }
     const x = Math.min(r.x0, r.x1), y = Math.min(r.y0, r.y1), w = Math.abs(r.x1 - r.x0), h = Math.abs(r.y1 - r.y0);
-    if (w > 8 && h > 8) { C.m.cams.push({ x: x / C.L.W, y: y / C.L.H, w: w / C.L.W, h: h / C.L.H }); listarCams(); luzCad(); }
+    if (w > 8 && h > 8) { C.m.cams.push({ x: x / C.L.W, y: y / C.L.H, w: w / C.L.W, h: h / C.L.H }); C.sel = C.m.cams.length - 1; listarCams(); C.L.modelo = C.m; recalcCams(); desenharCad(); aviso('Retângulo criado: arraste para mover, puxe os cantos para ajustar'); }
     else if (w <= 4 && h <= 4) { // clique simples = varinha: acrescenta o furo clicado no formato exato
       C.m.camPontos = C.m.camPontos || [];
       C.m.camPontos.push({ x: r.x0 / C.L.W, y: r.y0 / C.L.H });
@@ -455,7 +502,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611281939', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611292105', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -570,7 +617,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611281939', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611292105', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -649,7 +696,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611281939', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611292105', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
