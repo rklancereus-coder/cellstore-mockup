@@ -37,9 +37,27 @@ const Motor = (() => {
       for (let i = 0; i < N; i++) m[i] = px[i * 4 + 3] >= 128 ? 1 : 0;
       return ilhaCentral(m, W, H);
     }
-    // crescimento do fundo a partir das bordas: entra quem é parecido com o vizinho
+    // 1ª tentativa: o fundo cresce a partir das bordas pegando quem é parecido com o vizinho
+    let r1 = crescerFundo(px, W, H, limiar, null);
+    const area = r => { let n = 0; for (let i = 0; i < N; i++) n += r[i]; return n; };
+    // 2ª tentativa (capinha transparente em fundo claro, sem borda nítida): além de parecido com o vizinho,
+    // o pixel precisa ter a cor do fundo (média das bordas da foto) para ser fundo
+    if (area(r1) < N * 0.05) {
+      let sr = 0, sg = 0, sb = 0, n = 0;
+      const soma = i => { sr += px[i * 4]; sg += px[i * 4 + 1]; sb += px[i * 4 + 2]; n++; };
+      for (let x = 0; x < W; x++) { soma(x); soma((H - 1) * W + x); }
+      for (let y = 0; y < H; y++) { soma(y * W); soma(y * W + W - 1); }
+      const r2 = crescerFundo(px, W, H, limiar, { r: sr / n, g: sg / n, b: sb / n, lim: limiar * 1.6 });
+      if (area(r2) > area(r1)) r1 = r2;
+    }
+    return r1;
+  }
+
+  function crescerFundo(px, W, H, limiar, cor) {
+    const N = W * H, m = new Uint8Array(N);
     const passo = Math.max(3, limiar * 0.35);
-    const lim2 = passo * passo;
+    const lim2 = passo * passo, limCor2 = cor ? cor.lim * cor.lim : 0;
+    const pareceFundo = j => { if (!cor) return true; const dr = px[j * 4] - cor.r, dg = px[j * 4 + 1] - cor.g, db = px[j * 4 + 2] - cor.b; return dr * dr + dg * dg + db * db < limCor2; };
     const fundo = new Uint8Array(N);
     const fila = new Int32Array(N);
     let ini = 0, fim = 0;
@@ -53,7 +71,7 @@ const Motor = (() => {
       for (const j of viz) {
         if (j < 0 || j >= N || fundo[j]) continue;
         const dr = px[j * 4] - r, dg = px[j * 4 + 1] - g, db = px[j * 4 + 2] - b;
-        if (dr * dr + dg * dg + db * db < lim2) { fundo[j] = 1; fila[fim++] = j; }
+        if (dr * dr + dg * dg + db * db < lim2 && pareceFundo(j)) { fundo[j] = 1; fila[fim++] = j; }
       }
     }
     for (let i = 0; i < N; i++) m[i] = fundo[i] ? 0 : 1;
@@ -107,7 +125,7 @@ const Motor = (() => {
     const W = Math.round(img.naturalWidth * esc), H = Math.round(img.naturalHeight * esc);
     const base = novoCanvas(W, H), bx = base.getContext('2d');
     bx.imageSmoothingQuality = 'high'; bx.drawImage(img, 0, 0, W, H);
-    const L = { W, H, base, modelo, tmpA: novoCanvas(W, H), tmpB: novoCanvas(W, H) };
+    const L = { W, H, base, modelo, tmpA: novoCanvas(W, H), tmpB: novoCanvas(W, H), fonte: img, esc };
     L.dados = base.getContext('2d').getImageData(0, 0, W, H);
     // recorte de câmera aprovado e salvo no cadastro: usado como está (não muda com melhorias da detecção)
     if (modelo.camFixa) { try { L.camFixa = await lerMascara(modelo.camFixa, W, H); } catch { L.camFixa = null; } }
@@ -117,7 +135,20 @@ const Motor = (() => {
 
   function recalcularMascara(L) {
     const { W, H, modelo } = L;
-    const m = detectarMascara(L.dados, W, H, modelo.limiar ?? 40);
+    // A capinha é achada na resolução ORIGINAL da foto (bordas nítidas). Na foto ampliada para o mockup as bordas
+    // ficam suaves e o "fundo" atravessava a borda do celular (ex.: capinha transparente em fundo branco).
+    let m;
+    if (L.esc > 1.05 && L.fonte) {
+      const w0 = L.fonte.naturalWidth, h0 = L.fonte.naturalHeight;
+      const c0 = novoCanvas(w0, h0), x0c = c0.getContext('2d'); x0c.drawImage(L.fonte, 0, 0);
+      const m0 = detectarMascara(x0c.getImageData(0, 0, w0, h0), w0, h0, modelo.limiar ?? 40);
+      const t = novoCanvas(w0, h0), tc = t.getContext('2d'), id = tc.createImageData(w0, h0);
+      for (let i = 0; i < w0 * h0; i++) id.data[i * 4 + 3] = m0[i] ? 255 : 0;
+      tc.putImageData(id, 0, 0);
+      const g = novoCanvas(W, H), gc = g.getContext('2d'); gc.imageSmoothingQuality = 'high'; gc.drawImage(t, 0, 0, W, H);
+      const gd = gc.getImageData(0, 0, W, H).data; m = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) m[i] = gd[i * 4 + 3] >= 128 ? 1 : 0;
+    } else m = detectarMascara(L.dados, W, H, modelo.limiar ?? 40);
     L.m = m;
     // caixa da capinha
     let x0 = W, y0 = H, x1 = 0, y1 = 0;
