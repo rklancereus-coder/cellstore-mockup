@@ -220,3 +220,10 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .ajustes-foto summary{font-weight:700;color:var(--fg)}
 .ajustes-foto.com-ajuste summary::after{content:' · ajustada';color:var(--mag);font-weight:600}
 .ajustes-foto .mini{width:64px}
+
+/* ajuste fino: − e + nas pontas dos controles deslizantes */
+.fino{flex:none;width:24px;height:24px;padding:0;border:1px solid var(--linha);border-radius:6px;background:#fff;color:var(--fg);font-weight:700;font-size:15px;line-height:1;cursor:pointer;user-select:none;touch-action:manipulation}
+.fino:hover{border-color:var(--mag);color:var(--mag)}
+.fino:active{background:#fdf2f8}
+.linha{gap:6px}
+.linha input[type=range]{min-width:60px}

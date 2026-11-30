@@ -502,7 +502,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301057', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301109', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -643,7 +643,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301057', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301109', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -722,7 +722,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301057', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301109', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -1065,6 +1065,33 @@ async function conferirVersao() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
 setInterval(conferirVersao, 20 * 60 * 1000);
 conferirVersao();
+
+// ---------------- ajuste fino: botões − e + em todo controle deslizante ----------------
+// Um clique = 1 passo; segurar apertado repete. Dispara o mesmo evento do arrasto, então tudo funciona igual.
+function botoesFinos(raiz = document) {
+  raiz.querySelectorAll('input[type=range]').forEach(r => {
+    if (r.dataset.fino) return; r.dataset.fino = '1';
+    const passo = () => parseFloat(r.step) || 1;
+    const mudar = dir => {
+      const min = parseFloat(r.min), max = parseFloat(r.max), v = parseFloat(r.value) + dir * passo();
+      const novo = Math.min(max, Math.max(min, Math.round(v / passo()) * passo()));
+      if (novo === parseFloat(r.value)) return;
+      r.value = novo; r.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const botao = (txt, dir, titulo) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'fino'; b.textContent = txt; b.title = titulo;
+      let t1, t2;
+      const parar = () => { clearTimeout(t1); clearInterval(t2); };
+      b.addEventListener('pointerdown', e => { e.preventDefault(); mudar(dir); t1 = setTimeout(() => { t2 = setInterval(() => mudar(dir), 70); }, 400); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, parar));
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mudar(dir); } });
+      return b;
+    };
+    r.before(botao('−', -1, 'Diminuir 1 ponto (segure para repetir)'));
+    r.after(botao('+', 1, 'Aumentar 1 ponto (segure para repetir)'));
+  });
+}
+botoesFinos();
 
 // ---------------- início ----------------
 (async () => { await carregarModelos(); await trocarModelo(); })();
