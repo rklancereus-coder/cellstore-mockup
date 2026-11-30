@@ -177,6 +177,13 @@
       ${p.previa_aprovada_em ? `<span class="alerta" style="color:#1f9d55">✓ Cliente aprovou ${tempo(p.previa_aprovada_em)}${p.previa_aprovada_por ? ' (marcado por ' + esc(p.previa_aprovada_por) + ')' : ''}</span>`
         : p.previa_enviada_em ? `<span class="alerta" style="color:#2a5fcf">✓ Prévia enviada ${tempo(p.previa_enviada_em)}${p.previa_por ? ' por ' + esc(p.previa_por) : ''}: aguardando o cliente</span>` : ''}
       ${alertas.map(a => `<span class="alerta">⚠ ${a}</span>`).join('')}`);
+    // pedido de foto sem a foto (cliente ficou de mandar pelo WhatsApp): botão para pedir, embaixo do contato
+    if (p.pers === 'foto' && !p.foto_path) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn whats'; b.style.marginTop = '8px'; b.style.width = '100%';
+      b.textContent = `📲 Pedir ${p.qtd > 1 ? 'as fotos' : 'a foto'} no WhatsApp`;
+      b.onclick = () => pedirFoto(E.pedido);
+      $('#cartaoPedido').appendChild(b);
+    }
     mostrarEnvio(); desenharEditor();
     aviso(`Pedido #${p.id} carregado`);
   }
@@ -347,7 +354,9 @@
     const fone = telefone(p.whats);
     if (!fone) return aviso('Este pedido não tem WhatsApp do cliente: confira no Portal');
     const nome = primeiroNome(p.cliente);
-    let msg = nome ? MSG_FOTO.replaceAll('{nome}', nome) : MSG_FOTO.replace(/,?\s*\{nome\}/g, '');
+    // pedido com mais de uma capinha: pede "as fotos"
+    const base = (p.qtd || 1) > 1 ? MSG_FOTO.replace('precisamos da foto que vai na capinha', `precisamos das fotos que vão nas ${p.qtd} capinhas`).replace('a sua capinha personalizada', 'as suas capinhas personalizadas').replace('Quanto melhor a qualidade da foto', 'Quanto melhor a qualidade das fotos') : MSG_FOTO;
+    let msg = nome ? base.replaceAll('{nome}', nome) : base.replace(/,?\s*\{nome\}/g, '');
     msg = msg.replaceAll('{pedido}', p.id);
     window.open(`https://web.whatsapp.com/send?phone=${fone}&text=${encodeURIComponent(msg)}`, 'whatsapp-cellstore');
   }
