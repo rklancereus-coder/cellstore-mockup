@@ -9,7 +9,7 @@ const SUGESTOES = {
 let modelos = [];
 const cacheCamadas = new Map();
 const E = { L: null, arte: null, arteNome: '', tf: null, s0: 1, textos: [], sel: null, fundo: null, guiaCentro: false };
-const conteudo = (tela = true) => ({ arte: E.arte, tf: E.tf, textos: E.textos, fundo: E.fundo, sel: tela ? E.sel : null, guiaCentro: tela && E.guiaCentro, guiaMeio: tela && E.guiaMeio, cruz: tela && E.cruz });
+const conteudo = (tela = true) => ({ arte: E.arte ? Ajustes.aplicar(E.arte, E.ajuste, tela && E.ajusteRapido) : E.arte, tf: E.tf, textos: E.textos, fundo: E.fundo, sel: tela ? E.sel : null, guiaCentro: tela && E.guiaCentro, guiaMeio: tela && E.guiaMeio, cruz: tela && E.cruz });
 
 function aviso(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2600); }
 const slug = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
@@ -428,7 +428,7 @@ function encaixar() {
 async function abrirFoto(arquivo) {
   if (!arquivo || !arquivo.type.startsWith('image/')) return aviso('Isso não é uma imagem');
   try { E.foto = await Motor.carregarImagem(arquivo); } catch (e) { return aviso(e.message); }
-  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null; E.antesIA = null; E.somentePrevia = false; E.antesAmpliar = null;
+  E.arte = E.foto; E.fotoBlob = arquivo; E.alfa = null; E.desfazer = []; E.pincel = null; E.antesIA = null; E.somentePrevia = false; E.antesAmpliar = null; E.ajuste = Ajustes.novo(); sincronizarAjustes();
   $('#btDesfazerIA').hidden = true; $('#barraIA').hidden = true; $('#btVoltarAmpliar').hidden = true;
   $('#opcRecorte').hidden = true; $('#btRecortar').hidden = false; $('#barraRecorte').hidden = true; marcarPincel();
   E.arteNome = (arquivo.name || '').replace(/\.[^.]+$/, '');
@@ -502,7 +502,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611292105', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301044', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -533,6 +533,32 @@ $('#btVoltarAmpliar').onclick = () => {
   $('#opcRecorte').hidden = !E.alfa; $('#btRecortar').hidden = !!E.alfa; gerarArte();
   $('#btVoltarAmpliar').hidden = true; sincronizarControles(); desenharEditor();
 };
+
+// ---------------- ajustes da foto ----------------
+E.ajuste = Ajustes.novo();
+const CAMPOS_AJ = [['ajBrilho', 'brilho', 100], ['ajContraste', 'contraste', 100], ['ajSaturacao', 'saturacao', 100], ['ajTemperatura', 'temperatura', 0], ['ajNitidez', 'nitidez', 0], ['ajVinheta', 'vinheta', 0]];
+function sincronizarAjustes() {
+  for (const [id, campo, base] of CAMPOS_AJ) {
+    $('#' + id).value = E.ajuste[campo];
+    const v = E.ajuste[campo] - base; $('#v' + id[0].toUpperCase() + id.slice(1)).textContent = v > 0 ? '+' + v : v;
+  }
+  $('#ajFiltros').innerHTML = Object.entries(Ajustes.FILTROS).map(([k, [n]]) => `<button type="button" class="chip ${E.ajuste.filtro === k ? 'sel' : ''}" data-filtro="${k}">${n}</button>`).join('');
+  $('#ajFiltros').querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => { E.ajuste.filtro = b.dataset.filtro; sincronizarAjustes(); desenharEditor(); });
+  $('#ajFoto').classList.toggle('com-ajuste', Ajustes.ativo(E.ajuste));
+}
+let tAjuste;
+for (const [id, campo] of CAMPOS_AJ) {
+  $('#' + id).oninput = e => {
+    E.ajuste[campo] = +e.target.value; E.ajusteRapido = true; // enquanto arrasta, pula a nitidez (mais pesada)
+    sincronizarAjustes(); desenharEditor();
+    clearTimeout(tAjuste); tAjuste = setTimeout(() => { E.ajusteRapido = false; desenharEditor(); }, 250);
+  };
+}
+$('#ajAuto').onclick = () => { if (!E.arte) return; E.ajuste = { ...Ajustes.automatico(E.arte), filtro: E.ajuste.filtro }; sincronizarAjustes(); desenharEditor(); aviso('Brilho e contraste acertados automaticamente'); };
+$('#ajQuente').onclick = () => { E.ajuste.temperatura = Math.min(50, E.ajuste.temperatura + 15); sincronizarAjustes(); desenharEditor(); };
+$('#ajFrio').onclick = () => { E.ajuste.temperatura = Math.max(-50, E.ajuste.temperatura - 15); sincronizarAjustes(); desenharEditor(); };
+$('#ajDesfazer').onclick = () => { E.ajuste = Ajustes.novo(); sincronizarAjustes(); desenharEditor(); };
+sincronizarAjustes();
 
 function sincronizarControles() {
   if (!E.tf) return;
@@ -617,7 +643,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611292105', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301044', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -696,7 +722,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611292105', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301044', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }

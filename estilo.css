@@ -214,3 +214,9 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .grupo-marca h3{margin:0 0 10px;font-size:15px;display:flex;align-items:baseline;gap:8px;border-bottom:2px solid var(--linha);padding-bottom:6px}
 .grupo-marca h3 small{font-weight:500;color:var(--fg2);font-size:12px}
 .cartoes-grupo{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+
+/* ajustes da foto */
+.ajustes-foto{border:1px solid var(--linha);border-radius:10px;padding:8px 10px;background:#fbfaff}
+.ajustes-foto summary{font-weight:700;color:var(--fg)}
+.ajustes-foto.com-ajuste summary::after{content:' · ajustada';color:var(--mag);font-weight:600}
+.ajustes-foto .mini{width:64px}

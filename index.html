@@ -9,10 +9,10 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="icone-180.png">
-<script>window.VERSAO = "202611292105";</script>
+<script>window.VERSAO = "202611301044";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Great+Vibes&family=Dancing+Script:wght@700&family=Pacifico&family=Sacramento&family=Allura&family=Satisfy&family=Lobster&family=Bebas+Neue&family=Anton&family=Fredoka:wght@600&family=Baloo+2:wght@800&family=Playfair+Display:ital,wght@1,700&family=Cinzel:wght@700&family=Caveat:wght@700&family=Amatic+SC:wght@700&family=Permanent+Marker&family=Bungee&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilo.css?v=202611292105">
+<link rel="stylesheet" href="estilo.css?v=202611301044">
 </head>
 <body>
 <header class="topo">
@@ -94,6 +94,23 @@
         <button class="btn" id="btEspelhar" title="Espelhar a foto">⇋ Espelhar</button>
         <button class="btn" id="btCentro" title="Centralizar">Centralizar</button>
       </div>
+      <details class="opc ajustes-foto" id="ajFoto">
+        <summary>🎨 Ajustes da foto</summary>
+        <div class="linha"><span class="mini">Brilho</span><input type="range" id="ajBrilho" min="50" max="160" value="100"><span class="val" id="vAjBrilho">0</span></div>
+        <div class="linha"><span class="mini">Contraste</span><input type="range" id="ajContraste" min="50" max="160" value="100"><span class="val" id="vAjContraste">0</span></div>
+        <div class="linha"><span class="mini">Saturação</span><input type="range" id="ajSaturacao" min="0" max="200" value="100"><span class="val" id="vAjSaturacao">0</span></div>
+        <div class="linha"><span class="mini">Temperat.</span><input type="range" id="ajTemperatura" min="-50" max="50" value="0"><span class="val" id="vAjTemperatura">0</span></div>
+        <div class="linha"><span class="mini">Nitidez</span><input type="range" id="ajNitidez" min="0" max="100" value="0"><span class="val" id="vAjNitidez">0</span></div>
+        <div class="linha"><span class="mini">Vinheta</span><input type="range" id="ajVinheta" min="0" max="100" value="0"><span class="val" id="vAjVinheta">0</span></div>
+        <label class="rot">Filtros</label>
+        <div class="chips" id="ajFiltros"></div>
+        <div class="grade4">
+          <button class="btn" type="button" id="ajAuto" title="Acerta brilho e contraste sozinho">✨ Automático</button>
+          <button class="btn" type="button" id="ajQuente">☀️ Quente</button>
+          <button class="btn" type="button" id="ajFrio">❄️ Frio</button>
+          <button class="btn perigo" type="button" id="ajDesfazer">Desfazer ajustes</button>
+        </div>
+      </details>
       <div class="recorte">
         <button class="btn ia" id="btPreencherIA" title="Completa com IA as partes da capinha que a foto não cobre">✨ Preencher com IA (grátis)</button>
         <div class="barra" id="barraIA" hidden><div></div><span></span></div>
@@ -271,11 +288,12 @@
 </div>
 <div class="toast" id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js?v=202611292105"></script>
-<script src="db.js?v=202611292105"></script>
-<script src="motor.js?v=202611292105"></script>
-<script src="previa.js?v=202611292105"></script>
-<script src="app.js?v=202611292105"></script>
-<script src="pedido.js?v=202611292105"></script>
+<script src="config.js?v=202611301044"></script>
+<script src="db.js?v=202611301044"></script>
+<script src="motor.js?v=202611301044"></script>
+<script src="previa.js?v=202611301044"></script>
+<script src="ajustes.js?v=202611301044"></script>
+<script src="app.js?v=202611301044"></script>
+<script src="pedido.js?v=202611301044"></script>
 </body>
 </html>
