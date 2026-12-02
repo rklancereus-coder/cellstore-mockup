@@ -137,8 +137,8 @@ function listarModelos() {
     d.querySelector('img').src = URL.createObjectURL(m.base);
     d.querySelector('[data-a=editar]').onclick = () => abrirCadastro(m);
     d.querySelector('[data-a=apagar]').onclick = async () => {
-      if (!confirm(`Apagar o modelo “${m.nome}”?`)) return;
-      await DB.apagar(m.id); cacheCamadas.delete(m.id); await carregarModelos(); listarModelos(); aviso('Modelo apagado');
+      if (!confirm(`Apagar o modelo “${m.nome}”? Ele sai de todos os computadores da fábrica.`)) return;
+      await DB.apagar(m.id); cacheCamadas.delete(m.id); await carregarModelos(); listarModelos(); aviso('Modelo apagado'); ModelosNuvem.apagado(m.id);
     };
     alvo.appendChild(d);
   }
@@ -157,8 +157,12 @@ $('#inPacote').onchange = async e => {
   try {
     const p = JSON.parse(await f.text());
     if (p.app !== 'estudio-mockup') throw 0;
-    for (const m of p.modelos) { m.base = await (await fetch(m.base)).blob(); if (m.camFixa) m.camFixa = await (await fetch(m.camFixa)).blob(); await DB.salvar(m); cacheCamadas.delete(m.id); }
-    await carregarModelos(); listarModelos(); aviso(`${p.modelos.length} modelo(s) importado(s)`);
+    for (const m of p.modelos) { m.base = await (await fetch(m.base)).blob(); if (m.camFixa) m.camFixa = await (await fetch(m.camFixa)).blob();
+      const tem = modelos.find(x => x.id === m.id);
+      if (tem && ModelosNuvem.versao(tem) > ModelosNuvem.versao(m)) continue; // o daqui é mais novo
+      if (!tem) m.atualizado = Date.now();
+      await DB.salvar(m); cacheCamadas.delete(m.id); }
+    await carregarModelos(); listarModelos(); aviso(`${p.modelos.length} modelo(s) importado(s)`); ModelosNuvem.sincronizar();
   } catch { aviso('Esse arquivo não é um pacote de modelos válido'); }
 };
 
@@ -435,11 +439,11 @@ $('#btSalvar').onclick = async () => {
   if (!(m.w > 20 && m.h > 40)) return aviso('Preencha a largura e a altura em mm');
   if (C.L && !C.L.temCam && !confirm('Nenhuma câmera marcada. Salvar assim mesmo?')) return;
   if (!(m.base instanceof Blob)) return aviso('Foto inválida');
-  m.criado = m.criado || Date.now();
+  m.criado = m.criado || Date.now(); m.atualizado = Date.now();
   // congela o recorte de câmera aprovado (melhorias futuras da detecção não mexem neste modelo)
   m.camFixa = C.L && (C.L.camAuto || (C.L.camBlocos || []).length) ? await Motor.mascaraParaBlob(Motor.mascaraCongelada(C.L), C.L.W, C.L.H) : null;
   await DB.salvar(m); cacheCamadas.delete(m.id);
-  await carregarModelos(); fecharCadastro(); listarModelos(); aviso('Modelo salvo');
+  await carregarModelos(); fecharCadastro(); listarModelos(); aviso('Modelo salvo'); ModelosNuvem.sincronizar();
   // a tela de criação passa a usar o modelo recém-salvo (antes ficava com a cópia antiga até recarregar)
   if (E.L && E.L.modelo.id === m.id) { const tf = E.tf && { ...E.tf }; E.L = null; await trocarModelo(); if (tf) { E.tf = tf; sincronizarControles(); desenharEditor(); } }
 };
@@ -546,7 +550,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202611301253', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202612021616', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -687,7 +691,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202611301253', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202612021616', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -766,7 +770,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202611301253', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202612021616', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }

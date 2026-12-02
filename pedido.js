@@ -31,12 +31,12 @@
       if (papel && !['fabrica', 'admin'].includes(papel)) {
         aviso('Este acesso é de loja: no Estúdio, entre com o acesso da fábrica');
         $('#btConta').textContent = `${usuario.email.split('@')[0]} (loja) · trocar`;
-        usuario = null; fila = []; desenharFila(); return;
+        usuario = null; ModelosNuvem.desligar(); fila = []; desenharFila(); return;
       }
     }
     $('#btConta').textContent = usuario ? `${usuario.email.split('@')[0]} · sair` : 'Entrar';
-    if (usuario) { ligarTempoReal(); carregarFila(); }
-    else { if (canal) { sb.removeChannel(canal); canal = null; } fila = []; vistos = new Set(); desenharFila(); }
+    if (usuario) { ligarTempoReal(); carregarFila(); if (['fabrica', 'admin'].includes(papel)) ModelosNuvem.ligar(sb); }
+    else { ModelosNuvem.desligar(); if (canal) { sb.removeChannel(canal); canal = null; } fila = []; vistos = new Set(); desenharFila(); }
   }
   $('#btConta').onclick = async () => {
     if (!sb) return aviso('Não consegui carregar a conexão com o Portal');
