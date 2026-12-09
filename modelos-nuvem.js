@@ -4,6 +4,9 @@
 const ModelosNuvem = (() => {
   const versao = m => m.atualizado || m.criado || 1;
   let sb = null, rodando = null, denovo = false, ultima = 0;
+  const hora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  function status(txt, tipo) { const el = document.getElementById('statusNuvem'); if (el) { el.textContent = txt; el.dataset.tipo = tipo || ''; } }
+  status('Entre como fábrica para ver os modelos de todos os computadores', 'aviso');
 
   const lerApagados = () => { try { return JSON.parse(localStorage.getItem('modelosApagados')) || {}; } catch { return {}; } };
   const gravarApagados = o => { try { localStorage.setItem('modelosApagados', JSON.stringify(o)); } catch {} };
@@ -58,7 +61,9 @@ const ModelosNuvem = (() => {
     if (todos.length > 1 && todos.some(m => m.id === 'demo') && !(E.L && E.L.modelo.id === 'demo')) { await DB.apagar('demo'); mudou.push('demo'); }
     if (mudou.length) await atualizarTela(mudou);
     falhas.forEach(e => console.warn('modelos: falha ao sincronizar', e));
-    if (falhas.length) aviso('Alguns modelos não sincronizaram. Vou tentar de novo depois');
+    if (falhas.length) status(`⚠ ${falhas.length} modelo(s) não sincronizaram (${hora()}). Tento de novo em 1 minuto`, 'erro');
+    else status(`✓ Igual em todos os computadores · ${(await DB.todos()).length} modelos · conferido às ${hora()}`, 'ok');
+    if (falhas.length) aviso('Alguns modelos não sincronizaram. Vou tentar de novo em 1 minuto');
     else if (recebidos) aviso(`${recebidos} modelo${recebidos > 1 ? 's' : ''} atualizado${recebidos > 1 ? 's' : ''} de outro computador`);
     return { recebidos, enviados, falhas: falhas.length };
   }
@@ -79,17 +84,22 @@ const ModelosNuvem = (() => {
     if (!sb) return Promise.resolve(null);
     if (rodando) { denovo = true; return rodando; }
     ultima = Date.now();
+    if (!document.getElementById('statusNuvem')?.dataset.tipo?.startsWith('ok')) status('Buscando modelos dos outros computadores…', 'ok-busca');
     rodando = passada()
-      .catch(e => { console.warn('modelos: sem sincronizar', e); return null; })
+      .catch(e => { console.warn('modelos: sem sincronizar', e); status(`⚠ Sem contato com o servidor (${hora()}). Tento de novo em 1 minuto`, 'erro'); return null; })
       .finally(() => { rodando = null; if (denovo) { denovo = false; sincronizar(); } });
     return rodando;
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - ultima > 60000) sincronizar(); });
-  setInterval(() => { if (!document.hidden) sincronizar(); }, 5 * 60000);
+  // confere ao voltar para a aba/janela, ao voltar a internet e a cada 1 minuto (só uma consulta pequena quando nada mudou)
+  const seVisivel = () => { if (!document.hidden && Date.now() - ultima > 15000) sincronizar(); };
+  document.addEventListener('visibilitychange', seVisivel);
+  window.addEventListener('focus', seVisivel);
+  window.addEventListener('online', () => sincronizar());
+  setInterval(() => { if (!document.hidden) sincronizar(); }, 60000);
 
   return {
     ligar(cliente) { sb = cliente; return sincronizar(); },
-    desligar() { sb = null; },
+    desligar() { sb = null; status('Entre como fábrica para ver os modelos de todos os computadores', 'aviso'); },
     sincronizar,
     versao,
     apagado(id) { if (id === 'demo') return; const o = lerApagados(); o[id] = Date.now(); gravarApagados(o); sincronizar(); },
