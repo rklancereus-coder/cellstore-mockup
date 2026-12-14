@@ -258,3 +258,10 @@ textarea{width:100%;padding:9px 10px;border:1px solid var(--linha);border-radius
 .status-nuvem[data-tipo=ok]{color:#15803d}
 .status-nuvem[data-tipo=erro]{color:#b91c1c;font-weight:700}
 .status-nuvem[data-tipo=aviso]{color:#b45309;font-weight:700}
+
+/* problemas da foto (tremida, escura…) com conserto de um clique */
+.qual-prob{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.qual-prob>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 10px;border-radius:8px;background:#fff7e6;font-size:12.5px;color:#7a4a00}
+.qual-prob>div.grave{background:#fdeceb;color:#8f1d16;font-weight:600}
+.qual-prob span{flex:1;min-width:160px}
+.qual-prob small{color:#15803d;font-weight:700}

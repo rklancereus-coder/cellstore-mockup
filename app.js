@@ -1,10 +1,49 @@
 // Estúdio CS Case — telas, interação e exportação
 const $ = s => document.querySelector(s);
+// medidas do APARELHO (largura × altura, mm), de fichas técnicas: ponto de partida, confira com o molde da capinha
 const SUGESTOES = {
-  'iPhone 11': [75.7, 150.9], 'iPhone 13': [71.5, 146.7], 'iPhone 15': [71.6, 147.6],
-  'iPhone 16 Pro Max': [77.6, 163.0], 'Galaxy A05s': [77.8, 168.0], 'Galaxy A15': [76.8, 160.1],
-  'Galaxy A55': [77.4, 161.1], 'Moto G24': [75.5, 163.5], 'Moto G54': [73.8, 161.6], 'Moto G85': [73.1, 161.9], 'Redmi Note 13': [75.8, 162.2],
+  'iPhone 7': [67.1, 138.3], 'iPhone 7 Plus': [77.9, 158.2], 'iPhone 8': [67.3, 138.4], 'iPhone 8 Plus': [78.1, 158.4], 'iPhone SE (2020/2022)': [67.3, 138.4],
+  'iPhone X': [70.9, 143.6], 'iPhone XS': [70.9, 143.6], 'iPhone XS Max': [77.4, 157.5], 'iPhone XR': [75.7, 150.9],
+  'iPhone 11': [75.7, 150.9], 'iPhone 11 Pro': [71.4, 144.0], 'iPhone 11 Pro Max': [77.8, 158.0],
+  'iPhone 12': [71.5, 146.7], 'iPhone 12 Mini': [64.2, 131.5], 'iPhone 12 Pro': [71.5, 146.7], 'iPhone 12 Pro Max': [78.1, 160.8],
+  'iPhone 13': [71.5, 146.7], 'iPhone 13 Mini': [64.2, 131.5], 'iPhone 13 Pro': [71.5, 146.7], 'iPhone 13 Pro Max': [78.1, 160.8],
+  'iPhone 14': [71.5, 146.7], 'iPhone 14 Plus': [78.1, 160.8], 'iPhone 14 Pro': [71.5, 147.5], 'iPhone 14 Pro Max': [77.6, 160.7],
+  'iPhone 15': [71.6, 147.6], 'iPhone 15 Plus': [77.8, 160.9], 'iPhone 15 Pro': [70.6, 146.6], 'iPhone 15 Pro Max': [76.7, 159.9],
+  'iPhone 16': [71.6, 147.6], 'iPhone 16 Plus': [77.8, 160.9], 'iPhone 16 Pro': [71.5, 149.6], 'iPhone 16 Pro Max': [77.6, 163.0], 'iPhone 16e': [71.5, 146.7],
+  'iPhone 17': [71.5, 149.6], 'iPhone 17 Pro': [71.9, 150.0], 'iPhone 17 Pro Max': [78.0, 163.4], 'iPhone Air': [74.7, 156.2],
+  'Galaxy A01': [70.9, 146.3], 'Galaxy A02': [75.9, 164.0], 'Galaxy A02s': [75.9, 164.2], 'Galaxy A03': [75.9, 164.2], 'Galaxy A03s': [75.9, 164.2],
+  'Galaxy A04': [76.3, 164.4], 'Galaxy A04s': [76.7, 164.7], 'Galaxy A05': [77.8, 168.8], 'Galaxy A05s': [77.8, 168.0],
+  'Galaxy A10': [75.6, 155.6], 'Galaxy A10s': [75.8, 156.9], 'Galaxy A11': [76.3, 161.4], 'Galaxy A12': [75.8, 164.0], 'Galaxy A13': [76.5, 165.1],
+  'Galaxy A14': [78.0, 167.7], 'Galaxy A15': [76.8, 160.1], 'Galaxy A16': [77.9, 164.4], 'Galaxy A20': [74.7, 158.4], 'Galaxy A20s': [77.5, 163.3],
+  'Galaxy A21s': [75.3, 163.7], 'Galaxy A22 4G': [73.6, 159.3], 'Galaxy A22 5G': [76.1, 167.2], 'Galaxy A23': [77.0, 165.4], 'Galaxy A24': [77.6, 162.1],
+  'Galaxy A25': [77.5, 161.0], 'Galaxy A26': [77.5, 164.0], 'Galaxy A30': [74.7, 158.5], 'Galaxy A30s': [74.7, 158.5], 'Galaxy A31': [73.1, 159.3],
+  'Galaxy A32': [73.6, 158.9], 'Galaxy A33': [74.0, 159.7], 'Galaxy A34': [78.1, 161.3], 'Galaxy A35': [78.0, 161.7], 'Galaxy A36': [78.2, 162.9],
+  'Galaxy A50': [74.7, 158.5], 'Galaxy A51': [73.6, 158.5], 'Galaxy A52': [75.1, 159.9], 'Galaxy A53': [74.8, 159.6], 'Galaxy A54': [76.7, 158.2],
+  'Galaxy A55': [77.4, 161.1], 'Galaxy A56': [77.5, 162.2], 'Galaxy A70': [76.7, 164.3], 'Galaxy A71': [76.0, 163.6], 'Galaxy A72': [77.4, 165.0], 'Galaxy A73': [76.1, 163.7],
+  'Galaxy S9': [68.7, 147.7], 'Galaxy S9 Plus': [73.8, 158.1], 'Galaxy S10': [70.4, 149.9], 'Galaxy S10 Plus': [74.1, 157.6], 'Galaxy S10e': [69.9, 142.2],
+  'Galaxy S20': [69.1, 151.7], 'Galaxy S20 FE': [74.5, 159.8], 'Galaxy S21': [71.2, 151.7], 'Galaxy S21 FE': [74.5, 155.7], 'Galaxy S21 Ultra': [75.6, 165.1],
+  'Galaxy S22': [70.6, 146.0], 'Galaxy S22 Plus': [75.8, 157.4], 'Galaxy S22 Ultra': [77.9, 163.3], 'Galaxy S23': [70.9, 146.3], 'Galaxy S23 FE': [76.5, 158.0],
+  'Galaxy S23 Plus': [76.2, 157.8], 'Galaxy S23 Ultra': [78.1, 163.4], 'Galaxy S24': [70.6, 147.0], 'Galaxy S24 FE': [77.3, 162.0], 'Galaxy S24 Plus': [75.9, 158.5],
+  'Galaxy S24 Ultra': [79.0, 162.3], 'Galaxy S25': [70.5, 146.9], 'Galaxy S25 Plus': [75.8, 158.4], 'Galaxy S25 Ultra': [77.6, 162.8],
+  'Moto G14': [73.4, 161.5], 'Moto G24': [75.5, 163.5], 'Moto G34': [74.6, 162.7], 'Moto G52': [74.5, 160.1], 'Moto G54': [73.8, 161.6],
+  'Moto G60': [75.9, 169.6], 'Moto G62': [74.5, 161.8], 'Moto G72': [74.4, 161.5], 'Moto G73': [73.9, 161.4], 'Moto G82': [74.5, 160.9],
+  'Moto G84': [74.4, 160.0], 'Moto G85': [73.1, 161.9], 'Moto Edge 30': [74.2, 159.4], 'Moto Edge 40': [72.0, 158.4], 'Moto Edge 40 Neo': [71.9, 159.6],
+  'Moto Edge 50 Fusion': [73.1, 161.9],
+  'Redmi 12': [76.4, 168.6], 'Redmi 12C': [76.4, 168.8], 'Redmi 13': [76.3, 168.6], 'Redmi 13C': [76.2, 168.0], 'Redmi A3': [76.3, 168.4],
+  'Redmi Note 12': [76.2, 165.7], 'Redmi Note 13': [75.8, 162.2], 'Redmi Note 13 5G': [73.9, 161.1], 'Redmi Note 13 Pro': [74.2, 161.2],
+  'Poco X5 Pro': [76.0, 162.9], 'Poco X6': [74.3, 161.2], 'Poco X6 Pro': [74.3, 160.5], 'Poco X7 Pro': [75.2, 160.8],
 };
+// acha a medida mesmo escrito diferente: "samsung a15", "Galaxy A22 5g", "iphone 15 pro max", "moto g 54"
+const normMed = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/\(.*?\)/g, '').replace(/\b(samsung|apple|motorola|xiaomi|celular)\b/g, '').replace(/\bgalaxy\b/g, '').replace(/\bmotorola\b|\bmoto\b/g, 'moto')
+  .replace(/\+/g, 'plus').replace(/[^a-z0-9]/g, '');
+function medidaSugerida(nome) {
+  const alvo = normMed(nome); if (!alvo) return null;
+  const tabela = Object.entries(SUGESTOES).map(([n, m]) => [n, m, normMed(n)]);
+  const achou = tabela.find(t => t[2] === alvo) || tabela.find(t => t[2] === alvo.replace(/[45]g$/, ''))
+    || tabela.find(t => t[2].replace(/[45]g$/, '') === alvo);
+  return achou ? { nome: achou[0], w: achou[1][0], h: achou[1][1] } : null;
+}
 
 let modelos = [];
 const cacheCamadas = new Map();
@@ -174,7 +213,7 @@ $('#btCancelar').onclick = fecharCadastro;
 
 function abrirCadastro(m) {
   C.m = m ? structuredClone({ ...m, base: null }) : { id: 'm' + Date.now(), nome: '', w: '', h: '', limiar: 40, cams: [], raio: 22, sombra: 0.85, brilho: 0.7 };
-  C.m.base = m ? m.base : null; C.L = null;
+  C.m.base = m ? m.base : null; C.L = null; C.medAuto = null;
   $('#tela-modelos .lista-modelos').hidden = true; $('#cadastro').hidden = false;
   $('#cadNome').value = C.m.nome; $('#cadW').value = C.m.w; $('#cadH').value = C.m.h;
   $('#cadMarca').innerHTML = `<option value="">Automática (${marcaPeloNome(C.m.nome)})</option>` + MARCAS.map(mc => `<option value="${mc}">${mc}</option>`).join('');
@@ -220,17 +259,29 @@ $('#cadMarca').onchange = e => { C.m.marca = e.target.value || null; };
 $('#cadNome').oninput = e => {
   C.m.nome = e.target.value.trim();
   if (!C.m.marca) $('#cadMarca').querySelector('option[value=""]').textContent = `Automática (${marcaPeloNome(C.m.nome)})`;
-  const s = SUGESTOES[C.m.nome];
-  if (s && !$('#cadW').value && !$('#cadH').value) { $('#cadW').value = s[0]; $('#cadH').value = s[1]; C.m.w = s[0]; C.m.h = s[1]; conferirProporcao(); }
+  // medida automática: preenche quando os campos estão vazios ou ainda têm a medida que ela mesma pôs
+  const s = medidaSugerida(C.m.nome), auto = C.medAuto && +$('#cadW').value === C.medAuto.w && +$('#cadH').value === C.medAuto.h;
+  if (s && ((!$('#cadW').value && !$('#cadH').value) || auto)) {
+    $('#cadW').value = s.w; $('#cadH').value = s.h; C.m.w = s.w; C.m.h = s.h; C.medAuto = s; conferirProporcao();
+  }
 };
 $('#cadW').oninput = e => { C.m.w = parseFloat(e.target.value) || ''; conferirProporcao(); };
 $('#cadH').oninput = e => { C.m.h = parseFloat(e.target.value) || ''; conferirProporcao(); };
+// só uma medida digitada: a outra sai da proporção da foto da capinha
+for (const [este, outro] of [['#cadW', '#cadH'], ['#cadH', '#cadW']]) $(este).addEventListener('change', () => {
+  if (!C.L || !$(este).value || $(outro).value) return;
+  const r = C.L.caixa.w / C.L.caixa.h, v = parseFloat($(este).value);
+  const calc = Math.round((este === '#cadW' ? v / r : v * r) * 10) / 10;
+  $(outro).value = calc; C.m[outro === '#cadW' ? 'w' : 'h'] = calc; conferirProporcao();
+  aviso(`${outro === '#cadW' ? 'Largura' : 'Altura'} calculada pela proporção da foto`);
+});
 function conferirProporcao() {
   const a = $('#avisoProp'); a.className = 'ajuda'; a.textContent = '';
-  if (!C.L || !C.m.w || !C.m.h) { a.textContent = 'Use a medida da área impressa da capinha (o molde do fornecedor). Sugestões vêm com a medida do aparelho.'; return; }
+  const deAuto = C.medAuto && C.m.w === C.medAuto.w && C.m.h === C.medAuto.h ? `Medidas do ${C.medAuto.nome} preenchidas sozinhas (aparelho): confira com o molde. ` : '';
+  if (!C.L || !C.m.w || !C.m.h) { a.textContent = deAuto || 'Digite o nome do aparelho que as medidas vêm sozinhas, ou só uma medida que a outra sai da foto. Use a área impressa da capinha (o molde do fornecedor).'; return; }
   const foto = C.L.caixa.w / C.L.caixa.h, mm = C.m.w / C.m.h, dif = Math.abs(foto / mm - 1);
   if (dif > 0.03) { a.className = 'ajuda alerta'; a.textContent = `A proporção da foto (${(foto * 100).toFixed(1)}%) difere ${Math.round(dif * 100)}% das medidas. Confira o recorte ou as medidas: a impressão pode sair deslocada.`; }
-  else a.textContent = 'Proporção da foto bate com as medidas ✓';
+  else a.textContent = deAuto + 'Proporção da foto bate com as medidas ✓';
 }
 
 let tLimiar;
@@ -537,8 +588,27 @@ function atualizarQualidade() {
   // oferece a ampliação quando a foto está abaixo do ideal (e ainda cabe na memória do navegador)
   const lado = Math.max(E.foto.naturalWidth, E.foto.naturalHeight);
   $('#btAmpliar').hidden = !(dpi < 240 && lado <= 1500 && !E.antesAmpliar && $('#barraAmpliar').hidden);
+  // foto tremida/escura/sem contraste: o farol acompanha o pior problema
+  const probs = Qualidade.problemas(E.foto);
+  if (probs.some(p => p.grave)) { box.className = 'qual ruim'; txt = probs.find(p => p.id === 'borrada' && p.grave) ? 'Foto borrada: peça outra ao cliente' : 'Foto muito escura: acerte a luz'; }
+  else if (probs.length && !cls) box.className = 'qual meio';
   $('#qualTxt').textContent = txt;
   $('#qualDpi').textContent = `${dpi} dpi no tamanho real · foto de ${E.foto.naturalWidth}×${E.foto.naturalHeight}px`;
+  desenharProblemas(probs);
+}
+function desenharProblemas(probs) {
+  const box = $('#qualProb'), chave = JSON.stringify([probs, E.ajuste.nitidez, Ajustes.ativo(E.ajuste)]);
+  if (box._chave === chave) return; box._chave = chave;
+  box.hidden = !probs.length; if (!probs.length) { box.innerHTML = ''; return; }
+  const feito = { borrada: E.ajuste.nitidez >= 30, luz: E.ajuste.brilho !== 100 || E.ajuste.contraste !== 100 };
+  box.innerHTML = probs.map(p => `<div class="${p.grave ? 'grave' : ''}"><span>⚠ ${p.txt}</span>${feito[p.id]
+    ? '<small>✓ correção aplicada: confira na prévia</small>'
+    : `<button type="button" class="btn mini-btn" data-conserto="${p.id}">${p.id === 'borrada' ? '✨ Aplicar nitidez' : '✨ Acertar luz'}</button>`}</div>`).join('');
+  box.querySelectorAll('[data-conserto]').forEach(b => b.onclick = () => {
+    if (b.dataset.conserto === 'borrada') { E.ajuste.nitidez = Math.max(E.ajuste.nitidez, 45); aviso('Nitidez aplicada: se ainda ficar ruim, peça outra foto ao cliente'); }
+    else { E.ajuste = { ...Ajustes.automatico(E.arte), filtro: E.ajuste.filtro, nitidez: E.ajuste.nitidez }; aviso('Luz e contraste acertados'); }
+    $('#ajustes').hidden = false; sincronizarAjustes(); desenharEditor();
+  });
 }
 
 // ---------------- melhorar resolução (IA no navegador) ----------------
@@ -550,7 +620,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202612090009', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202612132240', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -691,7 +761,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202612090009', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202612132240', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -770,7 +840,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202612090009', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202612132240', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -1094,6 +1164,8 @@ $('#btImpr').onclick = async () => {
   if (!E.L || !Motor.temConteudo(conteudo(false))) return;
   const dpi = E.arte ? Motor.dpiEfetivo(E.L, E.tf) : 999;
   if (dpi < 110 && !confirm(`A foto vai sair com ${Math.round(dpi)} dpi (borrada). Gerar mesmo assim?`)) return;
+  if (E.foto && !E.somentePrevia && Qualidade.problemas(E.foto).some(p => p.id === 'borrada' && p.grave) && E.ajuste.nitidez < 30
+    && !confirm('A foto está tremida ou desfocada e vai sair borrada na capinha. Gerar mesmo assim?')) return;
   const c = Motor.impressao(E.L, conteudo(false), { sangria: parseFloat($('#inSangria').value) || 0, espelhar: $('#ckEspelhoImp').checked, marcas: $('#ckMarcas').checked });
   baixar(await Motor.pngComDpi(c, Motor.DPI), nomeArquivo('impressao'));
   aviso(`Arquivo ${c.width}×${c.height}px (300 dpi)`);
