@@ -35,8 +35,8 @@
       }
     }
     $('#btConta').textContent = usuario ? `${usuario.email.split('@')[0]} · sair` : 'Entrar';
-    if (usuario) { ligarTempoReal(); carregarFila(); if (['fabrica', 'admin'].includes(papel)) ModelosNuvem.ligar(sb); }
-    else { ModelosNuvem.desligar(); if (canal) { sb.removeChannel(canal); canal = null; } fila = []; vistos = new Set(); desenharFila(); }
+    if (usuario) { ligarTempoReal(); carregarFila(); ligarPresenca(); if (['fabrica', 'admin'].includes(papel)) ModelosNuvem.ligar(sb); }
+    else { ModelosNuvem.desligar(); if (canalPresenca) { sb.removeChannel(canalPresenca); canalPresenca = null; abertos = new Map(); } if (canal) { sb.removeChannel(canal); canal = null; } fila = []; vistos = new Set(); desenharFila(); }
   }
   $('#btConta').onclick = async () => {
     if (!sb) return aviso('Não consegui carregar a conexão com o Portal');
@@ -135,8 +135,15 @@
     finally { bt.disabled = false; bt.textContent = 'Buscar'; }
   }
 
-  async function carregarPedido(p) {
+  async function carregarPedido(p, semRascunho) {
+    await Rascunho.salvarAgora(); Rascunho.pausar(true);
+    try { await montarPedido(p, semRascunho); } finally { Rascunho.pausar(false); }
+    presenca(p.id);
+  }
+  async function montarPedido(p, semRascunho) {
     const alertas = [];
+    const outros = abertoEmOutro(p.id);
+    if (outros) alertas.push(`Este pedido está aberto em outro computador agora (${outros}): cuidado para não montar em dobro.`);
     E.itens = [null]; E.atual = 0; // começa com uma capinha; se o pedido tiver mais, as abas são criadas no fim
     // 1) modelo do celular
     const mod = acharModelo(p.celular);
@@ -189,7 +196,16 @@
     // pedido com várias capinhas: uma aba para cada (a 1ª já com o que veio no pedido)
     if ((p.qtd || 1) > 1 && p.produto !== 'popsocket') definirCapinhas(Math.min(p.qtd, 8));
     else desenharAbas();
-    aviso((p.qtd || 1) > 1 ? `Pedido #${p.id} carregado: ${p.qtd} capinhas (use as abas 1, 2…)` : `Pedido #${p.id} carregado`);
+    // rascunho: continua de onde parou neste pedido
+    const r = semRascunho ? null : await Rascunho.doPedido(p);
+    if (r) {
+      const d = document.createElement('div'); d.className = 'recuperado';
+      d.innerHTML = `↺ Continuando de onde você parou (${new Date(r.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}) `;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn mini-btn'; b.textContent = 'Começar do zero';
+      b.onclick = async () => { if (!confirm('Descartar o que foi feito e montar este pedido do zero?')) return; await Rascunho.descartar('p' + p.id); carregarPedido(p, true); };
+      d.appendChild(b); $('#cartaoPedido').appendChild(d);
+      aviso(`Pedido #${p.id}: continuando de onde você parou`);
+    } else aviso((p.qtd || 1) > 1 ? `Pedido #${p.id} carregado: ${p.qtd} capinhas (use as abas 1, 2…)` : `Pedido #${p.id} carregado`);
   }
 
   // ---------- enviar ao cliente ----------
@@ -208,10 +224,24 @@
     return d.length >= 12 ? d : '';
   }
 
-  $('#btEnviarCliente').onclick = async () => {
-    const p = E.pedido; if (!p || !E.L) return;
+  $('#btEnviarCliente').onclick = () => enviarCliente();
+  $('#btBarEnviar').onclick = () => enviarCliente();
+  $('#btProximo').onclick = async () => {
+    const atual = E.pedido && E.pedido.id;
+    if (!(await enviarCliente())) return;
+    const prox = proximoPedido(atual);
+    if (!prox) { aviso('Prévia enviada. Não há mais pedidos em “A montar”'); return; }
+    $('#inPedido').value = prox.id; await buscar(prox.id);
+  };
+  // próximo da coluna "A montar", na mesma ordem da Fila, pulando os que estão abertos em outro computador
+  function proximoPedido(atual) {
+    const ordem = (a, b) => (b.urgente - a.urgente) || String(a.entrega || '9').localeCompare(String(b.entrega || '9')) || a.id - b.id;
+    return fila.filter(COLUNAS[0][2]).filter(FILTROS[filtro][1]).filter(p => p.id !== atual && !abertoEmOutro(p.id)).sort(ordem)[0] || null;
+  }
+  async function enviarCliente() {
+    const p = E.pedido; if (!p || !E.L) return false;
     const fone = telefone($('#inFone') ? $('#inFone').value : p.whats);
-    if (!fone) { aviso('Confira o WhatsApp do cliente (com DDD)'); if ($('#inFone')) $('#inFone').focus(); return; }
+    if (!fone) { aviso('Confira o WhatsApp do cliente (com DDD)'); if ($('#inFone')) $('#inFone').focus(); return false; }
     // campos vazios somem da mensagem sem deixar buraco ("Oi, !" vira "Oi!")
     const nome = primeiroNome(($('#inNome').value || p.cliente || '').replace(/\s*·\s*#\d+$/, ''));
     let msg = $('#txMensagem').value;
@@ -219,7 +249,7 @@
     msg = p.id ? msg.replaceAll('{pedido}', p.id) : msg.replace(/\s*\(?Pedido #\{pedido\}\)?/g, '').replaceAll('{pedido}', '');
     const cel = p.celular ? E.L.modelo.nome.replace(/\s*\(.*\)$/, '') : '';
     msg = cel ? msg.replaceAll('{celular}', cel) : msg.replace(/\s*(para|do)?\s*\*?\{celular\}\*?/g, '');
-    const bt = $('#btEnviarCliente'); bt.disabled = true;
+    const bts = ['#btEnviarCliente', '#btBarEnviar', '#btProximo'].map(s => $(s)); bts.forEach(b => b.disabled = true);
     try {
       // a cópia começa já no clique (o navegador exige), com a imagem sendo gerada em seguida
       const png = montarPrevia().then(c => new Promise(ok => c.toBlob(ok, 'image/png')));
@@ -238,8 +268,31 @@
       aviso('Não consegui copiar: a prévia foi baixada, arraste para a conversa');
       if (p.id) { await guardarArte(p.id); marcarEnviado(p.id); }
     }
-    bt.disabled = false;
-  };
+    bts.forEach(b => b.disabled = false);
+    return true;
+  }
+
+  // ---------- quem está montando o quê: cada Estúdio aberto avisa os outros (tempo real, sem gravar no banco) ----------
+  // Some sozinho quando a aba fecha. Os computadores usam o mesmo login, então o aviso é "aberto em outro computador".
+  const ID_PC = localStorageGet('idComputador') || (() => { const v = 'pc-' + Math.random().toString(36).slice(2, 10); localStorageSet('idComputador', v); return v; })();
+  let canalPresenca = null, abertos = new Map(), meuPedido = null, desdePedido = 0;
+  function ligarPresenca() {
+    if (!sb || canalPresenca) return;
+    canalPresenca = sb.channel('estudio-presenca', { config: { presence: { key: ID_PC } } });
+    canalPresenca.on('presence', { event: 'sync' }, () => {
+      const m = new Map();
+      for (const [k, lista] of Object.entries(canalPresenca.presenceState())) {
+        if (k === ID_PC) continue;
+        for (const e of lista) if (e.pedido) { const ant = m.get(e.pedido); if (!ant || e.desde < ant) m.set(e.pedido, e.desde); }
+      }
+      abertos = m; if (!$('#tela-fila').hidden) desenharFila();
+    }).subscribe(st => { if (st === 'SUBSCRIBED' && meuPedido) canalPresenca.track({ pedido: meuPedido, desde: desdePedido }); });
+  }
+  function presenca(id) {
+    if (id !== meuPedido) { meuPedido = id || null; desdePedido = Date.now(); }
+    if (canalPresenca) canalPresenca.track({ pedido: meuPedido, desde: desdePedido }).catch(() => {});
+  }
+  function abertoEmOutro(id) { const d = abertos.get(id); return d ? tempo(new Date(d).toISOString()) : ''; }
 
   // ---------- quadro de artes: A montar · Falta foto · Aguardando cliente · Aprovados ----------
   // Tudo manual: os botões gravam no pedido (previa_enviada_em / previa_aprovada_em), então todos os
@@ -303,7 +356,8 @@
     const tipo = p.pers === 'foto' ? 'Foto' : p.pers === 'nome' ? `Nome “${esc(p.texto_nome || '')}”` : `Estampa ${esc(p.codigo || '')}`;
     const tags = [p.urgente && '<span class="tag verm">URGENTE</span>', p.pers === 'foto' && !p.foto_path && p.foto_whats && '<span class="tag">foto vem pelo WhatsApp</span>',
       p.foto_alerta && '<span class="tag verm">foto pequena</span>', !p.whats && '<span class="tag verm">sem WhatsApp</span>',
-      p.entrega && `<span class="tag">entrega ${new Date(p.entrega + 'T12:00').toLocaleDateString('pt-BR')}</span>`].filter(Boolean).join('');
+      p.entrega && `<span class="tag">entrega ${new Date(p.entrega + 'T12:00').toLocaleDateString('pt-BR')}</span>`,
+      abertoEmOutro(p.id) && `<span class="tag outro">👀 aberto em outro computador ${abertoEmOutro(p.id)}</span>`].filter(Boolean).join('');
     const quando = col === 'aguardando' ? `enviada ${tempo(p.previa_enviada_em)}` : col === 'aprovados' ? `aprovada ${tempo(p.previa_aprovada_em)}` : tempo(p.criado_em);
     const por = col === 'aguardando' && p.previa_por ? ` por ${esc(p.previa_por)}` : col === 'aprovados' && p.previa_aprovada_por ? ` por ${esc(p.previa_aprovada_por)}` : '';
     const botoes = {

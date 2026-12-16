@@ -50,7 +50,12 @@ const cacheCamadas = new Map();
 const E = { L: null, arte: null, arteNome: '', tf: null, s0: 1, textos: [], sel: null, fundo: null, guiaCentro: false };
 const conteudo = (tela = true) => ({ arte: E.arte ? Ajustes.aplicar(E.arte, E.ajuste, tela && E.ajusteRapido) : E.arte, tf: E.tf, textos: E.textos, fundo: E.fundo, sel: tela ? E.sel : null, guiaCentro: tela && E.guiaCentro, guiaMeio: tela && E.guiaMeio, cruz: tela && E.cruz });
 
-function aviso(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2600); }
+function aviso(msg) {
+  const t = $('#toast'), erro = /^(não consegui|erro|falha|sem contato|confira)|não sincroniz|não foi possível/i.test(msg);
+  clearTimeout(t._t); t.classList.toggle('erro', erro); t.classList.add('on');
+  if (erro) { t.innerHTML = ''; t.append('⚠ ' + msg); const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Fechar'; x.onclick = () => t.classList.remove('on'); t.append(x); }
+  else { t.textContent = msg; t._t = setTimeout(() => t.classList.remove('on'), 2600); }
+}
 const slug = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
 function baixar(blob, nome) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 const hoje = () => new Date().toLocaleDateString('sv-SE');
@@ -572,8 +577,16 @@ function desenharEditor() {
       x.beginPath(); x.arc(c.x, c.y, c.r, 0, Math.PI * 2); x.stroke(); x.restore();
     }
     atualizarQualidade();
+    if (typeof Rascunho !== 'undefined') Rascunho.agendar();
+    barraAcao();
   });
 }
+// barra fixa no rodapé do painel: a ação principal sempre à vista
+function barraAcao() {
+  const tem = !$('#saidas').hidden, ped = !!E.pedido;
+  $('#barraAcao').hidden = !tem; $('#barraEnvio').hidden = !ped; $('#btBarAprov').hidden = ped;
+}
+$('#btBarAprov').onclick = () => $('#btAprov').click();
 
 function atualizarQualidade() {
   const box = $('#qual');
@@ -620,7 +633,7 @@ $('#btAmpliar').onclick = () => {
   const rgba = x.getImageData(0, 0, fw, fh).data;
   const barra = $('#barraAmpliar'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…'; $('#btAmpliar').hidden = true;
-  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202612132240', { type: 'module' });
+  if (!trabAmpliar) trabAmpliar = new Worker('ampliar-worker.js?v=202612152357', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   trabAmpliar.onmessage = async ({ data: d }) => {
     if (d.tipo === 'baixando') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando o melhorador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; return; }
@@ -761,7 +774,7 @@ $('#btPreencherIA').onclick = async () => {
   const barra = $('#barraIA'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.add('anda'); txt.textContent = 'Iniciando…';
   $('#btPreencherIA').disabled = true;
-  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202612132240', { type: 'module' });
+  if (!trabIA) trabIA = new Worker('preencher-worker.js?v=202612152357', { type: 'module' });
   const fotoAtual = E.foto, tfAtual = { ...E.tf };
   const rodar = (rgba, mascara, passo) => new Promise((ok, falha) => {
     trabIA.onmessage = ({ data: d }) => {
@@ -840,7 +853,7 @@ $('#btRecortar').onclick = () => {
   const barra = $('#barraRecorte'), txt = barra.querySelector('span'), fill = barra.querySelector('div');
   barra.hidden = false; barra.classList.remove('anda'); fill.style.width = '0'; txt.textContent = 'Iniciando…';
   $('#btRecortar').disabled = true;
-  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202612132240', { type: 'module' });
+  if (!trabalhador) trabalhador = new Worker('recorte-worker.js?v=202612152357', { type: 'module' });
   const fotoAtual = E.foto;
   trabalhador.onmessage = async ({ data: d }) => {
     if (d.tipo === 'progresso') { barra.classList.remove('anda'); fill.style.width = d.pct + '%'; txt.textContent = `Baixando recortador (só 1ª vez) ${d.pct}% de ${d.mb} MB`; }
@@ -1187,8 +1200,9 @@ async function conferirVersao() {
     if (!Motor.temConteudo(conteudo(false)) && !E.arte) { location.reload(); return; }
     if (document.getElementById('btAtualizar')) return;
     const b = document.createElement('button'); b.id = 'btAtualizar'; b.className = 'atualizar';
-    b.textContent = 'Versão nova disponível · atualizar (exporte antes o que estiver fazendo)';
-    b.onclick = () => location.reload(); document.body.appendChild(b);
+    b.textContent = 'Versão nova disponível · atualizar (o que você está fazendo fica guardado)';
+    b.onclick = async () => { await Rascunho.salvarAgora(); if (E.pedido && E.pedido.id) location.href = location.pathname + '?pedido=' + E.pedido.id; else location.reload(); };
+    document.body.appendChild(b);
   } catch { }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
@@ -1284,4 +1298,4 @@ function botoesFinos(raiz = document) {
 botoesFinos();
 
 // ---------------- início ----------------
-(async () => { await carregarModelos(); await trocarModelo(); })();
+(async () => { await carregarModelos(); await trocarModelo(); setTimeout(() => Rascunho.oferecerLivre(), 600); })();
